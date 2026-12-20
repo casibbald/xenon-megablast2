@@ -44,8 +44,8 @@ at $010000, map at $028000, level sprites at $02C000, common sprites at $04C000,
 address $0200). In the Foenijs web emulator
 (https://www.white-flame.com/foenijs/, F256K model) it shows the level 1 map with the
 right colours, scrolls it at one pixel per tick (15 ticks a second), draws the player
-ship with its tilt frames, moves it with the original's speeds and rewinds it out of
-the walls. Keyboard and
+ship with its tilt frames, moves it with the original's speeds, rewinds it out of
+the walls and fires the standard twin shot. Keyboard and
 joystick input are untested, and it has not run on real hardware.
 
 Two f256lib-oscar64 helpers are avoided because they did not work in that emulator:

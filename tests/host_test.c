@@ -58,6 +58,7 @@ uint16_t plat_map_tile(uint8_t col, uint16_t row)
 const uint8_t *plat_tile_solid(uint16_t tile) { return solid + (long)tile * 32; }
 const uint8_t *plat_ship_mask(void) { return mask; }
 uint16_t plat_ship_frame(int8_t bank) { (void)bank; return 0; }
+uint16_t plat_shot_frame(void) { return 0; }
 
 /* ---- independent check: silhouette bits against the tile pixels themselves ---- */
 static int overlaps_pixels(int x, int y, unsigned scroll_y)
@@ -92,8 +93,8 @@ static uint8_t level_no = 1;
 
 static void run(const char *name, uint8_t (*input)(long tick), long ticks)
 {
-	long t;
-	int min_x = 999, max_x = 0;
+	long t, live = 0;
+	int min_x = 999, max_x = 0, i;
 
 	x2_game.crushed = 0;
 	x2_game.rewinds = 0;
@@ -106,6 +107,14 @@ static void run(const char *name, uint8_t (*input)(long tick), long ticks)
 	for (t = 0; t < ticks; t++)
 	{
 		game_tick(input(t));
+		for (i = 0; i < X2_MAX_SHOTS; i++)
+			if (x2_game.shots[i].active)
+			{
+				live++;
+				if (x2_game.shots[i].x < 0 || x2_game.shots[i].x >= 320 || x2_game.shots[i].y < 0
+				    || x2_game.shots[i].y >= 192)
+					failures++;            /* a live shot must be on the play area */
+			}
 		if (x2_game.ship_x < min_x)
 			min_x = x2_game.ship_x;
 		if (x2_game.ship_x > max_x)
@@ -122,8 +131,8 @@ static void run(const char *name, uint8_t (*input)(long tick), long ticks)
 			failures++;
 		}
 	}
-	printf("%-11s %6ld ticks: ship (%3d,%3d) x range %3d..%3d scroll %4u rewinds %5u crushed %u\n", name, ticks,
-	       x2_game.ship_x, x2_game.ship_y, min_x, max_x, x2_game.scroll_y, x2_game.rewinds, x2_game.crushed);
+	printf("%-11s %6ld ticks: ship (%3d,%3d) x range %3d..%3d scroll %4u rewinds %5u crushed %u shot-ticks %ld\n", name, ticks,
+	       x2_game.ship_x, x2_game.ship_y, min_x, max_x, x2_game.scroll_y, x2_game.rewinds, x2_game.crushed, live);
 }
 
 static uint8_t hold_left(long t) { (void)t; return X2_PAD_LEFT; }
@@ -135,7 +144,7 @@ static uint8_t random_pad(long t)
 	static uint8_t pad;
 
 	if (t % 7 == 0)
-		pad = (uint8_t)(next_random() & 0x0f);
+		pad = (uint8_t)(next_random() & 0x1f);
 	return pad;
 }
 

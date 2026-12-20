@@ -26,7 +26,8 @@ def main():
     with open(os.path.join(a.dir, "bin", "main_00400.bin"), "rb") as fh:
         main_img = fh.read()
     pal = gfx.palette_at(main_img, gfx.MAIN_PALETTE_ADDR - gfx.MAIN_BASE)
-    frames = gfx.scan_sprites(main_img, 0x12000 - gfx.MAIN_BASE, audio.MUSIC_INIT - gfx.MAIN_BASE)
+    frames = gfx.scan_sprites(main_img, gfx.MAIN_SPRITES_START - gfx.MAIN_BASE, audio.MUSIC_INIT - gfx.MAIN_BASE)
+    frames += export.shot_frames(main_img)       # appended after the scanned frames
     size, oversize, main_index = export.export_sprites(frames, pal, common, "main")
     with open(os.path.join(common, "ship_mask.bin"), "wb") as fh:
         fh.write(export.ship_mask(main_img))
@@ -37,7 +38,7 @@ def main():
         with open(os.path.join(a.dir, "bin", f"level{n}_4f000.bin"), "rb") as fh:
             lv = export.export_level(fh.read(), os.path.join(out, f"level{n}"), n)
         export.write_f256_header(os.path.join(a.src, f"gen_level{n}.h"), n, lv, size, main_index,
-                                 export.ship_frames(main_img, main_index))
+                                 export.ship_frames(main_img, main_index), export.shot_frame(main_img, main_index))
         del lv["frame_index"]
         report.append(lv)
     with open(os.path.join(out, "report.json"), "w") as fh:

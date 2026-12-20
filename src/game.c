@@ -88,6 +88,9 @@ void game_start_level(uint8_t level)
 	x2_game.ship_y = 160;
 	x2_game.bank = 0;
 	x2_game.speedup = 0;
+	x2_game.fire_held = 0;
+	for (i = 0; i < X2_MAX_SHOTS; i++)
+		x2_game.shots[i].active = 0;
 	for (i = 0; i < X2_HISTORY; i++)
 	{
 		x2_game.history[i].scroll = x2_game.scroll_y;
@@ -234,11 +237,58 @@ static void rewind_step(uint8_t pad)
 	x2_game.rewinds++;
 }
 
+/* $6990: a shot is an object with a velocity; here a slot in a small pool. */
+static void spawn_shot(int8_t dx, int8_t dy, int8_t off_x, int8_t off_y)
+{
+	uint8_t i;
+
+	for (i = 0; i < X2_MAX_SHOTS; i++)
+		if (!x2_game.shots[i].active)
+		{
+			x2_game.shots[i].active = 1;
+			x2_game.shots[i].dx = dx;
+			x2_game.shots[i].dy = dy;
+			x2_game.shots[i].x = x2_game.ship_x + off_x;
+			x2_game.shots[i].y = x2_game.ship_y + off_y;
+			return;
+		}
+}
+
+/* $43B8: the standard gun fires a pair of shots straight up, one volley per press. */
+static void fire_gun(uint8_t pad)
+{
+	if ((pad & X2_PAD_FIRE) && !x2_game.fire_held)
+	{
+		spawn_shot(0, -X2_SHOT_SPEED, -5, -12);
+		spawn_shot(0, -X2_SHOT_SPEED, 6, -12);
+	}
+	x2_game.fire_held = (pad & X2_PAD_FIRE) != 0;
+}
+
+/* $6086: move, and retire once off the play area.  (Hitting objects comes with them;
+ * in level 1 the background does not stop shots.) */
+static void move_shots(void)
+{
+	uint8_t i;
+
+	for (i = 0; i < X2_MAX_SHOTS; i++)
+	{
+		if (!x2_game.shots[i].active)
+			continue;
+		x2_game.shots[i].x += x2_game.shots[i].dx;
+		x2_game.shots[i].y += x2_game.shots[i].dy;
+		if ((uint16_t)x2_game.shots[i].x >= 0x138 || (uint16_t)x2_game.shots[i].y >= 0xc0)
+			x2_game.shots[i].active = 0;
+	}
+}
+
 void game_tick(uint8_t pad)
 {
 	uint8_t steps = 0;
 
 	move_ship(pad);
+	fire_gun(pad);
+	move_shots();
 	remember_position();
 	scroll_level(pad);
 	while (game_ship_hits_background(x2_game.ship_x, x2_game.ship_y))

@@ -57,6 +57,40 @@ def handler_seeds(mem, lo, hi):
     return out
 
 
+def jump_table_seeds(mem, base, lo=None, hi=None):
+    """Targets of `MOVEA.L table(pc,Dn.w),An` + `JMP (An)` dispatches: the longs that follow
+    at the table address, for as long as they point into [lo, hi)."""
+    import struct
+
+    lo = base if lo is None else lo
+    hi = base + len(mem) if hi is None else hi
+    out = set()
+    for o in range(0, len(mem) - 6, 2):
+        op, ext, nxt = struct.unpack_from(">HHH", mem, o)
+        if op & 0xF1FF == 0x207B and nxt & 0xFFF8 == 0x4ED0 and (op >> 9) & 7 == nxt & 7:
+            t = o + 2 + ((ext & 0xFF) ^ 0x80) - 0x80
+            while 0 <= t <= len(mem) - 4:
+                v = struct.unpack_from(">I", mem, t)[0]
+                if not lo <= v < hi or v & 1:
+                    break
+                out.add(v)
+                t += 4
+    return out
+
+
+def short_call_seeds(mem, lo=0x400, hi=0x8000):
+    """Targets of `JSR addr.w` / `JMP addr.w`: how the level modules call into the main
+    program, whose low addresses fit a 16-bit absolute operand."""
+    import struct
+
+    out = set()
+    for o in range(0, len(mem) - 4, 2):
+        op, addr = struct.unpack_from(">HH", mem, o)
+        if op in (0x4EB8, 0x4EF8) and lo <= addr < hi and not addr & 1:
+            out.add(addr)
+    return out
+
+
 def listing(mem, base, entries):
     seen, xref, calls = analyse(mem, base, entries)
     addrs = sorted(a for a in seen if seen[a])

@@ -17,11 +17,20 @@
 #define X2_BACK_ROOM       16    /* $CEE: how far behind the scroll the back limit trails */
 #define X2_BOOST_TICKS     35    /* ticks of non-standard scroll speed before it doubles */
 #define X2_HISTORY         17    /* recorded positions; a collision rewinds through them */
+#define X2_MAX_SHOTS       16
+#define X2_SHOT_SPEED      9     /* pixels per tick, straight up ($43E0) */
 
 struct x2_history
 {
 	uint16_t scroll;
 	int16_t  x, y;
+};
+
+struct x2_shot
+{
+	uint8_t active;
+	int16_t x, y;
+	int8_t  dx, dy;
 };
 
 struct x2_game_state
@@ -37,6 +46,8 @@ struct x2_game_state
 	uint16_t crushed;         /* times the ship ran out of history while stuck (kept across restarts) */
 	uint16_t rewinds;         /* rewind steps taken (kept across restarts) */
 	struct x2_history history[X2_HISTORY];
+	uint8_t  fire_held;       /* fire was down last tick: one volley per press */
+	struct x2_shot shots[X2_MAX_SHOTS];
 };
 
 extern struct x2_game_state x2_game;

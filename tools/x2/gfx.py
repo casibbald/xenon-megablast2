@@ -7,6 +7,7 @@ LEVEL_BASE = 0x4F000
 MAIN_BASE = 0x400
 INTRO_BASE = 0x40000
 MAIN_PALETTE_ADDR = 0x86FA
+MAIN_SPRITES_START = 0xA000   # first address scanned for sprite frames in the main program
 TRANSPARENT = (255, 0, 255)
 MAP_ROWS = 300
 
@@ -132,6 +133,22 @@ def sprite_frame(d, o):
             row += [None if keep[x] else ci[x] for x in range(16)]
         rows.append(row)
     return dict(offset=o, hot=(xo, yo), width=w, height=h, size=size, rows=rows)
+
+
+def shot_frame(d, o):
+    """Pre-shifted two-plane sprite used for shots (draw routine $1CD6): words x-hotspot,
+    y-hotspot, rows-1, then 16 offsets, one per horizontal shift.  The shift-0 copy is
+    rows x (plane 0 word, plane 1 word); drawn pixels use colours 4..7 (plane 2 forced on)."""
+    xo, yo, rm1 = struct.unpack_from(">3h", d, o)
+    off = struct.unpack_from(">h", d, o + 6)[0]
+    if not (0 <= rm1 < 32 and 0 < off < 0x400):
+        return None
+    rows = []
+    for y in range(rm1 + 1):
+        p0, p1 = struct.unpack_from(">2H", d, o + off + y * 4)
+        ci = chunky((p0, p1), 2)
+        rows.append([None if c == 0 else 4 + c for c in ci])
+    return dict(offset=o, hot=(xo, yo), width=16, height=rm1 + 1, size=0, rows=rows)
 
 
 def scan_sprites(d, start=0, end=None):

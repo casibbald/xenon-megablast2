@@ -131,11 +131,16 @@ A level is data **and code**. The header is a table of pointers and `BRA.W` entr
 
 | Offset | Meaning |
 | --- | --- |
-| `$00` | pointer: object / attack-wave data (format not decoded yet) |
+| `$00` | pointer: `bgscr_ptr`, the pre-drawn backdrop strip used behind empty and masked tiles |
 | `$04` | pointer: background map |
 | `$08` | pointer: tile base |
-| `$0C`, `$10`, `$18`, `$20`, `$24`, `$2C` | `BRA.W` level-specific code hooks called by the main program |
-| `$14`, `$28`, `$30`-`$38` | further data pointers (not decoded yet) |
+| `$0C` | hook `test_bg_hit`: background test for shots and objects (level 1: always "no hit") |
+| `$10`, `$18` | hooks: start a wave / place a fixed creature (called by the trigger scan `$3DC2`) |
+| `$20`, `$24`, `$2C` | hooks: level init, per-tick level code (scroll events, animated map tiles), player swap |
+| `$14` | pointer: fixed-creature trigger table |
+| `$30` | pointer: table of flight-path pointers |
+| `$34`, `$38` | pointers: start of the path data, and the wave trigger table (which also ends the path data) |
+| `$28` | data pointer (not decoded yet) |
 | `$1C` | pointer: 16-word palette (colours 1-3 change per level) |
 | `$3C`, `$3E` | two words read at `$7D08`/`$7D30` (not decoded yet) |
 
@@ -206,6 +211,39 @@ sheets are in memory order and mostly unnamed.
 * Object contact (`$38C4`): damage 8, or 16 if the object's byte `$35` is set, through
   `$65A4`; the ship is then drawn by the flashing blitter `$1594`. Object types `$50`
   and `$54` are exempt.
+
+### Shots and the gun
+
+* The standard gun is an object (type `$C0`, handler `$43B8`) that follows the ship. On
+  the fire flag (`$A6A`, latched once per tick from `$A01`) it calls `$6990` twice:
+  velocity (0, -9), offsets (-5, -12) and (+6, -12) from the ship, frame table `$2FBE`.
+* `$6990` allocates an object in list `$BAE`: type `$10`, update `$6086`, draw `$1CD6`,
+  velocity in `$2A`/`$2E`, power level in `$42`.
+* `$6086` adds the velocity each tick, retires the shot once x >= `$138` or y >= `$C0`
+  (unsigned), and otherwise point-tests it with `$3950`; on a hit it calls the target's
+  hit routine with the shot's power as damage.
+* Shot sprites use their own format (draw routine `$1CD6`): x hotspot, y hotspot,
+  rows - 1, 16 offsets (one per horizontal shift) to pre-shifted two-plane data; drawn
+  pixels take colours 4-7.
+
+### Enemies: data, not code
+
+* Object records also carry a **hit routine at `$0A`**; `$615A` jumps to it with the
+  damage in D0.
+* The main program exposes its routines to the level modules through a jump table at
+  `$E66` (`$E66` allocate object, `$E72` start a wave, `$EA2` draw sprite, `$EAE` animate,
+  `$EC6` damage player, `$EDE` hit object, `$EE4` box overlap, ...).
+* `$3DC2` scans two trigger tables every tick; an entry fires when the scroll passes its
+  position. Entries are 14 bytes: scroll position, type, then five parameter words.
+  Level 1 has 113 wave entries (types 0-10) and 51 fixed-creature entries (types 0-4).
+* For a wave the level hook loads a 26-byte **wave definition** and jumps to `$3B18`,
+  which creates `count` objects in list `$B4C`. Definition: object type, word copied to
+  `$42`, update / draw / hit routine pointers, animation table pointer, the damage-size
+  byte (`$35`) and an optional child definition. Entry parameters: count, flight-path
+  number (index into the table at header `$30`), spacing or start delay, two more words
+  stored at `$5E` and `$54`.
+* Not decoded yet: the standard enemy update routine and its flight-path script format,
+  so no enemies are in the port yet.
 
 ### Collision
 
