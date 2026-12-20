@@ -183,6 +183,22 @@ sheets are in memory order and mostly unnamed.
   `$88EA`, `$702C`, `$6F36`, `$1BD4`, `$7006`, `$4F024` (level hook), `$3E42` objects,
   `$6BA8`, `$6A1C`, `$3DC2`. Only the ones named here have been read.
 
+### Collision
+
+* **Ship against the background** (`$387C`, called from the player handler `$6734`):
+  the ship's silhouette is a 25-row, 32-pixel-wide bit mask kept in 16 pre-shifted
+  copies (pointer table at `$3515C`), positioned 14 pixels up and left of the ship
+  position. `$3582` builds the matching strip of background solidity from the three map
+  cells per row under it: an empty cell is free, an opaque tile is solid everywhere, a
+  masked tile is solid wherever its mask is clear. The two are ANDed; any set bit is a
+  hit. So walls, and the plants drawn as masked tiles on them, block the ship with pixel
+  accuracy.
+* **Ship or shot against objects** (`$38C4` box, `$3950` point): every object in list
+  `$B4C` carries a bounding box in words `$36`-`$3C` (x1, y1, x2, y2); `$28B8` tests two
+  boxes for overlap. If no object is hit, control passes to the level module's hook at
+  `$4F00C` (`test_bg_hit` in the left-over source); in level 1 that hook just returns
+  "no hit". Objects of type `$B8` are containers whose children hang off `$5A`.
+
 ## 8. Not done yet
 
 * What each object handler does: attack waves, collision, weapons, shop logic, high scores.

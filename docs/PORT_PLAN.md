@@ -43,8 +43,8 @@ Current state: `src/f256k_main.c` + `src/main.c` compile to a 238 KB PGZ (level 
 at $010000, map at $028000, level sprites at $02C000, common sprites at $04C000, start
 address $0200). In the Foenijs web emulator
 (https://www.white-flame.com/foenijs/, F256K model) it shows the level 1 map with the
-right colours, scrolls it at one pixel per tick (15 ticks a second) and draws the
-player ship. Keyboard and
+right colours, scrolls it at one pixel per tick (15 ticks a second), draws the player
+ship and stops it at the walls. Keyboard and
 joystick input are untested, and it has not run on real hardware.
 
 Two f256lib-oscar64 helpers are avoided because they did not work in that emulator:
@@ -77,6 +77,13 @@ through a smaller rolling window), scroll direction and offsets, and joystick bi
 polarity. Still to decode: how bosses and other shapes larger than 32x32 are built (only
 three frames exceed one sprite cell). The tile-set field of a map entry is bit 8 upwards
 (confirmed by f256lib's tilemap example).
+
+## Requirements
+
+* The craft must never fly over walls, and must never pass through the plants and
+  creatures. Background (walls and wall growths): done in `src/game.c` with the
+  original's own mask rule, and checked by `make test` on all five level maps.
+  Creatures are objects; they get the original's bounding-box test once objects exist.
 
 ## Sharing logic between C and Rust
 

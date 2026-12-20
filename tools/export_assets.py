@@ -28,6 +28,8 @@ def main():
     pal = gfx.palette_at(main_img, gfx.MAIN_PALETTE_ADDR - gfx.MAIN_BASE)
     frames = gfx.scan_sprites(main_img, 0x12000 - gfx.MAIN_BASE, audio.MUSIC_INIT - gfx.MAIN_BASE)
     size, oversize, main_index = export.export_sprites(frames, pal, common, "main")
+    with open(os.path.join(common, "ship_mask.bin"), "wb") as fh:
+        fh.write(export.ship_mask(main_img))
     with open(os.path.join(common, "palette.clut"), "wb") as fh:
         fh.write(export.clut(pal))
     report = [dict(common_sprite_frames=len(frames), sprite_bytes=size, oversize_sprites=oversize)]

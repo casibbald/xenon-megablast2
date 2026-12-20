@@ -40,6 +40,30 @@ def tile_pixels(d, hdr, word):
     return bytes(out)
 
 
+def tile_solidity(pixels):
+    """16 big-endian words, one per tile row, bit 15 = left pixel, 1 = solid.  This is the
+    game's own rule ($3582): empty cells are free, opaque tiles are solid everywhere and
+    masked tiles are solid wherever they are not transparent."""
+    out = bytearray()
+    for y in range(16):
+        w = 0
+        for x in range(16):
+            if pixels[y * 16 + x]:
+                w |= 0x8000 >> x
+        out += struct.pack(">H", w)
+    return bytes(out)
+
+
+SHIP_MASK_TABLE, SHIP_MASK_ROWS = 0x3515C, 25
+
+
+def ship_mask(main_img):
+    """The player's collision silhouette: 25 rows x 32 bits, taken from the first of the
+    16 pre-shifted copies the game keeps at $3515C (the others are plain shifts of it)."""
+    ptr = struct.unpack_from(">I", main_img, SHIP_MASK_TABLE - gfx.MAIN_BASE)[0] - gfx.MAIN_BASE
+    return b"".join(main_img[ptr + r * 6: ptr + r * 6 + 4] for r in range(SHIP_MASK_ROWS))
+
+
 def clut(pal):
     """Vicky CLUT: entry 0 transparent, entries 1..16 the ST palette, 4 bytes B,G,R,A."""
     out = bytearray(4)
@@ -108,6 +132,8 @@ def export_level(data, outdir, n):
 
     with open(os.path.join(outdir, "tiles.bin"), "wb") as fh:      # 256 bytes per tile, 256 tiles per set
         fh.write(b"".join(tiles))
+    with open(os.path.join(outdir, "solid.bin"), "wb") as fh:      # 32 bytes per tile, see tile_solidity
+        fh.write(b"".join(tile_solidity(t) for t in tiles))
     with open(os.path.join(outdir, "palette.clut"), "wb") as fh:
         fh.write(clut(pal))
     with open(os.path.join(outdir, "map_f256.bin"), "wb") as fh:   # 300 x 20 entries, row 0 first
@@ -180,7 +206,9 @@ def write_f256_header(path, n, level, main_bytes, main_index, assets_rel="../ext
     lines += _embed_chunks("map", F256_MAP_ADDR, 300 * 20 * 2, f"{lv}/map_f256.bin")
     lines += _embed_chunks("lspr", F256_LEVEL_SPRITES_ADDR, level["sprite_bytes"], f"{lv}/level_sprites.bin")
     lines += _embed_chunks("mspr", F256_MAIN_SPRITES_ADDR, main_bytes, f"{assets_rel}/common/main_sprites.bin")
-    lines += ["#pragma data(data)", "", "static const char x2_clut[] = {", f"\t#embed \"{lv}/palette.clut\"", "};", ""]
+    lines += ["#pragma data(data)", "", "static const char x2_clut[] = {", f"\t#embed \"{lv}/palette.clut\"", "};",
+              "static const char x2_tile_solid[] = {", f"\t#embed \"{lv}/solid.bin\"", "};",
+              "static const char x2_ship_mask[] = {", f"\t#embed \"{assets_rel}/common/ship_mask.bin\"", "};", ""]
     lines += _frame_table("x2_main_frames", main_index) + [""] + _frame_table("x2_level_frames", level["frame_index"])
     with open(path, "w") as fh:
         fh.write("\n".join(lines) + "\n")

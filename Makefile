@@ -7,7 +7,7 @@ OSCAR64 ?= third_party/oscar64/bin/oscar64
 F256LIB ?= third_party/f256lib-oscar64/f256lib
 PGZ     := build/xenon2.pgz
 
-.PHONY: deps toolchain extract assets f256k upload check
+.PHONY: deps toolchain extract assets f256k upload check test
 deps:
 	scripts/deps.sh
 
@@ -21,7 +21,7 @@ assets:
 	python3 tools/export_assets.py
 
 f256k: $(PGZ)
-$(PGZ): src/f256k_main.c src/main.c src/platform.h src/x2_formats.h src/gen_level1.h
+$(PGZ): src/f256k_main.c src/main.c src/game.c src/game.h src/platform.h src/x2_formats.h src/gen_level1.h
 	mkdir -p build
 	$(OSCAR64) -tm=f256k -n -i=$(F256LIB) -o=$@ $<
 
@@ -30,4 +30,10 @@ upload: $(PGZ)
 
 # Host-compiler syntax pass over the portable core (no F256K headers needed).
 check:
-	$(HOSTCC) -std=c99 -Wall -Wextra -pedantic -fsyntax-only src/main.c
+	$(HOSTCC) -std=c99 -Wall -Wextra -pedantic -fsyntax-only src/game.c src/main.c
+
+# Run the portable core on the host against every level's map and check the collision rule.
+test:
+	mkdir -p build
+	$(HOSTCC) -std=c99 -Wall -Wextra -pedantic -O2 -o build/host_test tests/host_test.c src/game.c
+	for n in 1 2 3 4 5; do echo "level $$n"; build/host_test extracted/assets/level$$n || exit 1; done

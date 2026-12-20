@@ -103,11 +103,26 @@ uint8_t plat_read_pad(void)
 	return key_pad | joy_pad;
 }
 
-void plat_set_scroll(uint16_t top_row, uint8_t fine)
+void plat_set_scroll(uint16_t scroll_y)
 {
-	uint16_t y = (top_row << 4) - fine;   /* absolute pixel row at the top of the screen */
+	tileSetScroll(0, 0, 0, (byte)(scroll_y & 15), scroll_y >> 4);
+}
 
-	tileSetScroll(0, 0, 0, (byte)(y & 15), y >> 4);
+uint16_t plat_map_tile(uint8_t col, uint16_t row)
+{
+	uint16_t e = FAR_PEEKW(X2_MAP_ADDR + (uint16_t)(row * (X2_MAP_COLUMNS * 2) + col * 2));
+
+	return (e & 0xff) | ((e >> 8) & 7) << 8;   /* tile number + tile set */
+}
+
+const uint8_t *plat_tile_solid(uint16_t tile)
+{
+	return (const uint8_t *)x2_tile_solid + tile * 32;
+}
+
+const uint8_t *plat_ship_mask(void)
+{
+	return (const uint8_t *)x2_ship_mask;
 }
 
 void plat_show_sprite(uint8_t slot, uint16_t frame, int16_t x, int16_t y)
@@ -137,4 +152,5 @@ void plat_hide_sprite(uint8_t slot)
 	spriteSetVisible(slot, false);
 }
 
+#include "game.c"
 #include "main.c"

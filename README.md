@@ -16,7 +16,7 @@ F256K and a Rust/Bevy version driven by the same extracted data.
 | Audio extraction | Intro samples to WAV; in-game YM2149 driver located and dumped, not yet converted |
 | Game logic (objects, waves, shop, collisions) | Not started |
 | Asset export | F256K-ready tiles, maps, CLUTs and sprite cells, plus PNG/JSON for Bevy (`tools/export_assets.py`) |
-| F256K port | Level viewer (scrolling level 1 map + one sprite) builds to `build/xenon2.pgz` with oscar64 `f256k-support` + f256lib-oscar64; runs in the Foenijs emulator, not yet on hardware |
+| F256K port | Level 1 scrolling with the player ship and wall collision (`make test` checks it on all five maps); builds to `build/xenon2.pgz` with oscar64 `f256k-support` + f256lib-oscar64; runs in the Foenijs emulator, not yet on hardware |
 | Bevy version | Not started |
 
 Details are in [docs/REVERSE_ENGINEERING.md](docs/REVERSE_ENGINEERING.md); the port plan
