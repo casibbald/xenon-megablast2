@@ -4,7 +4,7 @@
 Run tools/extract.py first.  Output per level: tiles.bin / map_f256.bin / palette.clut /
 level_sprites.bin for the Foenix F256K, and tiles.png / level_sprites.png / level.json /
 level_sprites.json / waves.json for the Bevy version.  The shared sprites of the main program go to
-assets/common.
+assets/common, the front end's logo and fonts to assets/title.
 """
 import argparse
 import json
@@ -12,7 +12,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from x2 import audio, enemies, export, gfx  # noqa: E402
+from x2 import audio, enemies, export, gfx, title  # noqa: E402
 
 
 def main():
@@ -37,7 +37,8 @@ def main():
     gun = export.shot_frame_ids(main_img, main_index, export.SHOT_FORWARD)
     rear = export.shot_frame_ids(main_img, main_index, export.SHOT_REAR)
     launcher = export.launcher_frames(main_img, main_index)
-    report = [dict(common_sprite_frames=len(frames), sprite_bytes=size, oversize_sprites=oversize)]
+    report = [dict(common_sprite_frames=len(frames), sprite_bytes=size, oversize_sprites=oversize),
+              title.export(main_img, os.path.join(out, "title"), a.src)]
     levels = []
     for n in range(1, 6):
         with open(os.path.join(a.dir, "bin", f"level{n}_4f000.bin"), "rb") as fh:

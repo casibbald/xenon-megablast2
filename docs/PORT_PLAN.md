@@ -65,8 +65,8 @@ I/O and $E000-$FFFF the kernel. The port uses them like this:
 
 | Slot | Addresses | Holds |
 | --- | --- | --- |
-| 0-4 | $0280-$9FFF | The program: code, the small tables, variables, a 512-byte stack (40 KB; about 8 KB free with the whole of level 1 in) |
-| 5 | $A000-$BFFF | A window on the big read-only tables, one 8 KB block at a time |
+| 0-4 | $0280-$9FFF | The program: code, the small tables, variables, a 512-byte stack (40 KB; about 6.5 KB free with the whole of level 1 and the calls into the front end in) |
+| 5 | $A000-$BFFF | A window on the big read-only tables, one 8 KB block at a time - or on the front end, which is code and tables in RAM block 5 (7.0 KB of 8.2) |
 | 7 | $E000-$FFFF | The kernel; f256lib maps other memory here, with interrupts off, for its far pokes |
 
 The tables come in two sets (`src/platform.h`): the *main* set (sprite frames of the main
@@ -93,6 +93,60 @@ A third set, when it is needed (level 4's solidity masks will not fit beside the
 frames), is another block and another number for `plat_tables()`; there are no more free
 addresses ending in $A000 below 512 KB without moving sprite data, so that will want
 either the sprites moved or a post-link step that moves the block.
+
+### The front end on the F256
+
+Title, select menu, "LOADING LEVEL 1", "GET READY PLAYER 1", high scores with name
+entry, continue and "GAME OVER" are in (`src/front.c`; what the original does is in
+REVERSE_ENGINEERING.md). The title's credits end with two pairs of the port's own:
+"PORTED BY / CHARLES SIBBALD" and "ALL RIGHTS REMAIN / WITH BITMAP BROTHERS".
+
+* **Where the code is.** The front end is never needed at the same time as the game's
+  big tables, so it shares their slot: `front.c`, `front_draw.c` and the F256 routines
+  they call are compiled into a region at $A000 (`#pragma code(x2front)`), which the
+  PGZ loads into RAM block 5 - the memory that is behind slot 5 when nothing else is
+  mapped there. `main.c` wraps every call into it in `FRONT()`, which asks for that
+  block with `plat_tables(X2_TABLES_FRONT)` and for the main tables again afterwards.
+  It costs the 40 KB program area 1.3 KB (the calls and the front end's variables); the
+  rest of the 7.0 KB is in the block. Anything initialised in `front.c` lives there too,
+  so it must only be read inside `FRONT()`.
+* **The picture.** A 320 x 240 bitmap (Vicky bitmap 0 on the third layer, colour table
+  2) at `$36000`, shown instead of the tile maps, sprites and text by switching the
+  master control register; the original's 200 lines sit in the middle of it. Fonts and
+  logo are loaded one byte a pixel at `$6CC00` (35 KB together); work space is at
+  `$75700` (a line of text at full size) and `$24000` (the rows of a picture on their
+  way to the screen).
+* **Drawing** is all rectangle copies and fills by Vicky's DMA (`plat_pic_copy`,
+  `plat_pic_fill`), which works anywhere in RAM without mapping anything. The original
+  clears the screen and draws everything again each frame; here nothing is cleared, and
+  when a line or the logo changes size the strips it no longer covers are emptied, so
+  nothing flickers. Scaling uses the original's masks: the kept rows go to the work
+  space, then the kept columns go from there to the picture, neighbours in one copy -
+  at most 195 copies and fills in a frame. Stars are single bytes peeked and poked
+  through f256lib.
+* **Checked on the host** (`tests/front_test.c`, part of `make test`): the test is told
+  of every drawing call, draws each frame the original's way - clear, then pixel by
+  pixel through the masks - and compares the two pictures after every frame (3,600
+  frames: two rounds of the title, the menu, every message, name entry, continue). It
+  also checks the frame counts against the original's tables. Taking out one of the
+  strip fills, moving a line by a pixel or reversing the mask each fail it.
+* **One deliberate difference**: in the first frame in which a credit heading zooms
+  out, the original draws it twice (full size and at 15 sixteenths on top); the port
+  draws it once.
+* **Not there yet**: two-player play (the menu line can be chosen; the game is for
+  one), music (the choice is kept), the extra credit for a finished level, and the
+  intro program's logos and title picture, which need the SD card loading that the
+  next level needs too. The bitmap sits where only level 1 leaves room; with levels
+  loaded from the SD card the front end's memory has to be planned again.
+* **Not tried on hardware**: DMA while the display is on (f256lib waits for the
+  vertical blank before each DMA; this code does not, and the emulator would not show
+  the difference), and DMA to addresses above 256 KB.
+
+Frame pacing changed with this: `plat_wait_frames()` now counts its frames from the end
+of the previous wait, as `$28D4` does, instead of from the moment it is called. The
+front end holds 15 frames a second in the emulator on the Jr and the K2 alike, and the
+game no longer runs slower by however long a tick takes to work out. A key tapped and
+let go inside one tick now counts for that tick.
 
 The F256's program loader loses the part of a segment that starts below $8000 and runs
 past it (the machine resets instead of starting). The program no longer reaches $8000;
@@ -260,9 +314,10 @@ read the same data files and follow the same core as its reference.
    the end creature (block, arm, weak spot, its end with bubbles and explosions - seven
    explosions at a time, not twenty at once) and the end of the level. The level then
    starts again with score, lives, cash and weapons kept, because only one level is in
-   the build.
-2. Still to do for level 1: the shop, loading the next level, game-over and
-   continue screens, the star field, sound.
+   the build. The front end: title sequence with the logo, credits and high scores,
+   select menu, loading and get-ready messages, name entry, continue, game over.
+2. Still to do for level 1: the shop, loading the next level, the in-game star field,
+   sound; the intro program's logos and title picture; two players.
 3. Run it on the real F256K and fix what the hardware shows.
 4. Levels 2-5 as separate builds or loaded from the SD card.
 5. Bevy front end on the same data.

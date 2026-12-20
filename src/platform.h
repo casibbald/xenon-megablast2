@@ -13,9 +13,12 @@
 #define X2_PAD_DOWN   0x08u
 #define X2_PAD_FIRE   0x10u
 
+#define X2_FRAMES_PER_TICK  4     /* original: 3 VBLs at 50 Hz ($410); 4 at 60 Hz gives 15 ticks a second */
+
 void    plat_init(void);
 void    plat_load_level(uint8_t level);          /* tiles, palette, sprites into video memory */
-void    plat_wait_frames(uint8_t frames);        /* block until that many display frames passed */
+void    plat_wait_frames(uint8_t frames);        /* block until that many display frames after the last call
+                                                  * returned ($28D4); at least until the next one */
 uint8_t plat_read_pad(void);                     /* X2_PAD_* bits */
 void    plat_set_scroll(uint16_t scroll_y);      /* map pixel row shown at the top of the screen */
 void    plat_show_sprite(uint8_t slot, uint16_t frame, int16_t x, int16_t y);
@@ -36,10 +39,22 @@ void    plat_hide_sprite(uint8_t slot);
  *   X2_TABLES_PATHS  x2_level_data.waves, .paths and .path_start */
 #define X2_TABLES_MAIN   0
 #define X2_TABLES_PATHS  1
+#define X2_TABLES_FRONT  2     /* the front end (front.h): main.c asks for it around every call into it */
 void    plat_tables(uint8_t set);
 #ifdef X2_TEST_TABLES             /* host test: reached through a pointer, so the test can fence the set off */
 extern const struct x2_frame *x2_test_main_frames;
 #endif
+
+/* The front end (front.h) shows a picture of its own in place of the game's display:
+ * 320 x 200 pixels of one byte each, 0 = empty, 1..15 = colours of x2_front_palette
+ * (gen_title.h).  It is drawn by copying rectangles about in "picture memory", which
+ * holds the picture, the fonts and logo it is made from and some work space; the
+ * addresses are the machine's (X2_FRONT_*_ADDR, front_draw.c). */
+void    plat_front_show(uint8_t on);             /* 1: the front end's picture, emptied; 0: the game's display */
+void    plat_pic_copy(uint32_t from, uint32_t to, uint16_t width, uint16_t height, uint16_t from_stride, uint16_t to_stride);
+void    plat_pic_fill(uint32_t to, uint16_t width, uint16_t height, uint16_t stride);   /* with 0 */
+uint8_t plat_pic_peek(uint32_t at);
+void    plat_pic_poke(uint32_t at, uint8_t value);
 
 /* Level data the core reads. */
 uint16_t       plat_map_tile(uint8_t col, uint16_t row);  /* tile id of a map cell, 0 = empty */

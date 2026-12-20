@@ -179,6 +179,7 @@ static void enter_level(uint8_t level)
 	x2_game.saved_cash = x2_game.cash;
 	x2_game.midway_done = 0;
 	x2_game.game_over = 0;
+	x2_game.resumed = 0;
 	x2_game.level_done = 0;
 	x2_game.tick = 0;
 	if (x2_game.random == 0)
@@ -227,9 +228,22 @@ static void kill_ship(void)
 		x2_game.shots[i].active = 0;
 }
 
-/* $7C58, $7586: one life less.  Play resumes at the last restart point the level has
- * passed, with the screen cleared and the fixed creatures in view placed again.
- * Losing the last life is provisional: the level simply starts again. */
+/* $76B0, $7586: play resumes at the last restart point the level has passed, with the
+ * screen cleared, the fixed creatures in view placed again and the ship fitted as it
+ * was there.  The original then shows "GET READY PLAYER 1" ($7622). */
+static void resume(void)
+{
+	x2_game.gun_level = x2_game.saved_gun;         /* $755E, $75D8 */
+	x2_game.rear_level = x2_game.saved_rear;
+	x2_game.launchers = x2_game.saved_launchers;   /* $755E fits the saved weapons again */
+	x2_game.cash = x2_game.saved_cash;
+	game_resume_at(x2_game.checkpoint_x, x2_game.checkpoint_scroll);
+	x2_game.resumed = 1;
+}
+
+/* $7C58: one life less.  After the last one the original goes to its high scores and
+ * the offer to continue (front.c): main.c does that as soon as it sees game_over.  Left
+ * alone, the core starts the level again after a pause. */
 static void lose_life(void)
 {
 	x2_game.deaths++;
@@ -241,11 +255,17 @@ static void lose_life(void)
 		clear_objects();
 		return;
 	}
-	x2_game.gun_level = x2_game.saved_gun;         /* $755E, $75D8 */
-	x2_game.rear_level = x2_game.saved_rear;
-	x2_game.launchers = x2_game.saved_launchers;   /* $755E fits the saved weapons again */
-	x2_game.cash = x2_game.saved_cash;
-	game_resume_at(x2_game.checkpoint_x, x2_game.checkpoint_scroll);
+	resume();
+}
+
+/* $7C94: the player took the offer to continue: three lives, no score, and on from
+ * the restart point. */
+void game_continue(void)
+{
+	x2_game.lives = X2_LIVES;
+	x2_game.score = 0;
+	x2_game.game_over = 0;
+	resume();
 }
 
 /* The original halves with ASR, which rounds toward minus infinity. */

@@ -434,7 +434,78 @@ sheets are in memory order and mostly unnamed.
   `$7586` resumes at the restart point: ship at (`$CE2`, 176), scroll and back limit at
   `$CE6`, wave mark one above it, fixed-creature mark 192 above it (so the fixed
   creatures in view are placed again), all moving objects removed.
-* What follows the last life (game over, continue) is not decoded.
+* After every resume the player sees "GET READY PLAYER 1" and has to press fire
+  (`$7622`, the end of `$7586`).
+* After the last life (`$7C7C`): a place in the high-score table if the score earns one,
+  then, if a credit is left, the offer to continue; taking it (`$7C94`) gives three
+  lives and a score of 0 and resumes at the restart point. Otherwise "GAME OVER" and
+  back to the title. All of these screens are in the next section.
+
+### The front end: title, select, messages, high scores, continue
+
+The main program's outer loop (`$798A`) is: title sequence `$82D2`, select menu `$8CAA`,
+fetch level 1 (`$8FDE`), "GET READY PLAYER 1", play (`$7A58`). (The four company logos,
+the title picture and the sampled music before all this are the separate intro program
+of section 4.)
+
+* **Display.** Every screen is drawn from nothing each frame: clear (`$7F96`), draw,
+  stars (`$85B4`), show (`$28D4`). `$28D4` waits until `$410` vertical blanks have
+  passed since the last frame was shown - 3 at 50 Hz - so the cadence does not depend
+  on how long the drawing took. The palette is the one at `$86FA`.
+* **Fonts and logo.** Big font: 41 glyphs of 16 x 22 pixels, four planes, at `$9DC0`
+  (176 bytes each), in the order of the string at `$871A`
+  (`A-Z . : > < 0-9 +`). Small font: 38 glyphs of 16 x 16 at `$B9F0` (128 bytes each),
+  order at `$8744` (`A-Z . : 0-9`). The "XENON 2 MEGABLAST" logo is a 208 x 54 picture
+  at `$CCF0`. A line of big text is always 20 characters, centred by its own spaces.
+* **Scaling.** One table of 17 words at `$876C` serves every zoom: for a scale of s
+  sixteenths, the word has s bits set, and of every 16 rows and every 16 columns the
+  ones whose bit is set (bit 15 first) are kept and packed together. Text (`$803A`):
+  character i starts at x = 160 - 10s + i s, the line's top is at `line - s/2`; at 16
+  and above `$7FF2` draws it unscaled with its top at `line - 8`. Logo (`$8152`): top
+  left corner at (160 - 7s, 100 - 5s), which at 16 is its resting place (48, 20), where
+  `$7F44` copies it unscaled.
+* **Stars** (`$85B4`): 48 of them, each a signed x, y and a distance z. Every frame z
+  drops by `$200`; the star is drawn at (16x/z + 160, 16y/z + 100) if that pixel is
+  empty, in a colour picked by bits 10-12 of z from `$867C` (7, 7, 8, 8, 6, 5, 4, 9: near
+  is bright). A star nearer than `$201` or off the screen gets a new random x and y and
+  z = `$1FFF`.
+* **Title** (`$82D2`). 34 frames of stars; the logo zooms in through scales 1-15
+  (`$8242`); then the six pairs of credit lines at `$878E` (heading, name). Each pair
+  runs through the three parts of the table at `$83D4` (-1 ends a part): the heading
+  zooms in at line 120 (1-16, then 16 four times); it stays while the name goes 1-16,
+  16 twelve times, 17, 16-1 and five frames of nothing at line 150; the heading zooms
+  out (15-1, eight frames of nothing). After the last pair the logo zooms out
+  (`$829C`), the high scores are shown (`$89FC`: heading in, 85 frames, heading out),
+  the logo zooms in again and it all repeats. Fire ends it at any point; during a
+  credit the logo zooms out first (`$86D0`).
+* **Message presenter** (`$8530`: line, text, table of scales). One scale a frame; a
+  line meant for `line` is drawn at `100 + (line - 100) s / 16`, so a heading grows out
+  from the middle of the screen to its place. With the flag `$84C2` set it stops at the
+  table's 17 until fire is pressed. `$84C4` wraps it for a line in the middle of the
+  screen with the table at `$83FE` (in, hold, out): "GET READY PLAYER n" with the flag,
+  "GAME OVER" without. Headings use `$8BEC` (1-16) to arrive at line 12 and `$8C0E`
+  (16-0) to leave.
+* **Select** (`$8CAA`): heading "SELECT", then "1 PLAYER GAME", "2 PLAYER GAME" and
+  "MUSIC  ON"/"MUSIC OFF" at lines 60, 84, 108; the chosen line is the variant with
+  `>` and `<` round it. Up and down move (each needs a new push of the stick: `$A00`
+  is cleared after a move), fire on the music line flips `$9FC`, fire on the others
+  sets the number of players (`$422`) and leaves. It also sets the credits (`$CF0`) to
+  3 and shows them ("CREDITS n", small font, at (176, 184): `$8F4A`).
+* **Fire** is a latch (`$A01`), set by the joystick packet handler (`$104A`) when the
+  button goes down and cleared by whoever acts on it.
+* **Loading** (`$8FDE`). If the level wanted is not the one in memory: "LOADING LEVEL n"
+  arrives as a heading, the level is read and unpacked, the heading leaves. So a second
+  game on level 1 shows nothing.
+* **High scores** (`$8966`: ten rows of 15 characters, `" 1. 0000000 :::"`; the scores
+  as longs at `$893E`). `$8A36`: a score above the tenth is moved up to its place (digits
+  and name move, the place numbers stay), then three letters are chosen: left and right
+  step through the small font, once at once and again every four frames while held; fire
+  takes a letter, and the next starts from it.
+* **Continue** (`$8E7C`): "CONTINUE GAME" at line 80, a count from 9 to 0 at line 120
+  (one step every 8 frames, 79 frames in all) and the credits. Fire in time continues.
+  A finished level adds a credit (`$7DF0`).
+* Two players take turns (`$428` is whose turn, `$A03`/`$A04` who is still in the
+  game); that is not decoded further.
 
 ### Collision
 
@@ -459,7 +530,8 @@ sheets are in memory order and mostly unnamed.
 
 ## 8. Not done yet
 
-* What each object handler does: attack waves, collision, weapons, shop logic, high scores.
+* What each object handler does: shop logic, the other levels' own creatures.
+* The intro program's sequence (how its logos and picture are timed), two-player turns.
 * The rest of the object record and the per-object animation tables.
 * The remaining level-header fields and hook routines.
 * Code reached only through jump tables (the disassembler follows direct branches only).

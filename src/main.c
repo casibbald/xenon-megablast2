@@ -1,9 +1,9 @@
 /* Xenon 2 port - main loop shared by every target. */
+#include "front.h"
 #include "game.h"
 #include "platform.h"
 #include "x2_formats.h"
 
-#define X2_FRAMES_PER_TICK  4     /* original: 3 VBLs at 50 Hz; 4 at 60 Hz gives 15 ticks a second */
 #define X2_SHIP_SLOT        0
 #define X2_SHOT_SLOT        1     /* first of X2_MAX_SHOTS sprite slots */
 #define X2_ENEMY_SLOT       (X2_SHOT_SLOT + X2_MAX_SHOTS)
@@ -72,18 +72,49 @@ static void draw_objects(void)
 			plat_hide_sprite(X2_BLAST_SLOT + i);
 }
 
+/* Calls into the front end are made with its set of tables in reach (platform.h). */
+#define FRONT(call) do { plat_tables(X2_TABLES_FRONT); call; plat_tables(X2_TABLES_MAIN); } while (0)
+
+static void get_ready(void)
+{
+	FRONT(front_get_ready(); front_leave());
+	x2_game.resumed = 0;
+}
+
 int main(int argc, char *argv[])
 {
+	uint8_t on, loaded = 0;
+
 	(void)argc;
 	(void)argv;
 	plat_init();
-	game_start_level(1);
-	for (;;)
+	for (;;)                                     /* $798A */
 	{
-		game_tick(plat_read_pad());
-		plat_set_scroll(x2_game.scroll_y);
-		draw_objects();
-		plat_show_status(x2_game.energy, x2_game.score, x2_game.lives, x2_game.cash, x2_game.level_done != 0);
-		plat_wait_frames(X2_FRAMES_PER_TICK);
+		FRONT(front_title(); front_select());
+		if (loaded != 1)                         /* $8FDE: only a level that is not in memory is fetched */
+			FRONT(front_loading(1, 0));
+		game_start_level(1);
+		if (loaded != 1)
+			FRONT(front_loading(1, 1));
+		loaded = 1;
+		get_ready();
+		do                                       /* $7A58 */
+		{
+			game_tick(plat_read_pad());
+			plat_set_scroll(x2_game.scroll_y);
+			draw_objects();
+			plat_show_status(x2_game.energy, x2_game.score, x2_game.lives, x2_game.cash, x2_game.level_done != 0);
+			on = 1;
+			if (x2_game.game_over)               /* $7C7C */
+			{
+				FRONT(on = front_game_end(x2_game.score));
+				if (on)
+					game_continue();
+			}
+			if (x2_game.resumed)                 /* a life was lost: the scene at the restart point is ready */
+				get_ready();
+			plat_wait_frames(X2_FRAMES_PER_TICK);
+		}
+		while (on);
 	}
 }

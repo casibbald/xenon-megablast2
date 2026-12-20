@@ -666,6 +666,60 @@ static void end_creature(void)
 	}
 }
 
+/* Lost lives: after each but the last, play has resumed at the restart point and says
+ * so (main.c then shows "get ready"); after the last the game is over until someone
+ * takes the offer to continue, which gives three lives, no score and the same place. */
+static void lives_and_continue(void)
+{
+	long t;
+	int lives, resumes = 0, bad = 0;
+	uint16_t scroll;
+
+	memcpy(map, first_map, (size_t)map_len);
+	game_start_level(level_no);
+	x2_game.score = 4321;
+	if (x2_game.resumed)
+		bad = 1;                                   /* a new game is not a resume */
+	for (t = 0; t < 4000 && !x2_game.game_over; t++)
+	{
+		lives = x2_game.lives;
+		if (!x2_game.dying)
+			x2_game.energy = 0;                    /* the next tick kills the ship */
+		game_tick(0);
+		if (x2_game.lives < lives && !x2_game.game_over)
+		{
+			resumes++;
+			if (!x2_game.resumed || x2_game.dying || x2_game.energy != X2_SHIP_ENERGY
+			    || x2_game.scroll_y != x2_game.checkpoint_scroll || x2_game.ship_x != x2_game.checkpoint_x)
+				bad = 1;
+			x2_game.resumed = 0;
+		}
+		else if (x2_game.resumed)
+			bad = 1;
+	}
+	if (resumes != X2_LIVES - 1 || !x2_game.game_over || x2_game.lives != 0 || x2_game.score != 4321)
+		bad = 1;
+	scroll = x2_game.checkpoint_scroll;
+	game_continue();
+	if (x2_game.game_over || x2_game.lives != X2_LIVES || x2_game.score != 0 || !x2_game.resumed || x2_game.dying
+	    || x2_game.energy != X2_SHIP_ENERGY || x2_game.scroll_y != scroll)
+		bad = 1;
+	x2_game.resumed = 0;
+	for (t = 0; t < 50 && !bad; t++)
+	{
+		game_tick(0);
+		if (x2_game.game_over || x2_game.resumed || x2_game.lives != X2_LIVES || check_objects())
+			bad = 1;
+	}
+	printf("%-12s %d lives lost with a resume each, game over at the last, then continued with %d lives\n", "lives",
+	       resumes + 1, x2_game.lives);
+	if (bad)
+	{
+		printf("FAIL lives: resume, game over or continue went wrong\n");
+		failures++;
+	}
+}
+
 static uint8_t up_and_fire(long t) { return (uint8_t)(X2_PAD_UP | ((t & 1) ? X2_PAD_FIRE : 0)); }
 static uint8_t random_pad(long t)
 {
@@ -713,6 +767,7 @@ int main(int argc, char *argv[])
 	fit_launchers = 0;
 	tour();
 	end_creature();
+	lives_and_continue();
 	printf("            the core changed table set %ld times\n", table_switches);
 	if (!table_switches)
 		failures++;

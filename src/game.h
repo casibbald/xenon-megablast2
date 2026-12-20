@@ -43,7 +43,7 @@
 #define X2_SNAKES          5     /* $5004C: worms in the arena at once */
 #define X2_SNAKE_CELLS     16
 #define X2_CELL_TICKS      20    /* $5008E: length of a hole's animation */
-#define X2_GAME_OVER_TICKS 45    /* provisional: the original goes to its continue screen */
+#define X2_GAME_OVER_TICKS 45    /* only when nothing takes over at game_over (main.c does) */
 #define X2_LEVEL_DONE_TICKS 45   /* provisional: the original goes to the shop and the next level */
 
 /* Level 1's end creature.  Places are from the top-left corner of its block. */
@@ -214,7 +214,8 @@ struct x2_game_state
 	uint8_t  flame;           /* frame of the launchers' flames: one tick each ($30DE) */
 	uint32_t cash, saved_cash;        /* $C9A, $CA6: credits for the shop */
 	uint8_t  midway_done;     /* $DA2 */
-	uint8_t  game_over;       /* ticks left of the pause after the last life */
+	uint8_t  game_over;       /* the last life is gone (ticks left of the pause before the core starts the level again by itself) */
+	uint8_t  resumed;         /* play has just resumed after a lost life; whoever shows "get ready" clears it */
 	uint8_t  level_done;      /* ticks left of the pause after the level is finished */
 	uint8_t  ending;          /* $A07: the end creature is destroyed; its bubbles are still about */
 	uint8_t  blasts_due;      /* explosions of its end still to be shown */
@@ -235,7 +236,7 @@ struct x2_game_state
 	uint16_t levels_done;     /* times a level was finished */
 	uint16_t boss_hits;       /* hits that counted on the end creature */
 	uint16_t deaths;          /* lives lost */
-	uint16_t game_overs;      /* times the last life was lost (provisional: the level starts again) */
+	uint16_t game_overs;      /* times the last life was lost */
 	uint16_t waves_started, spawned, killed, escaped;
 	uint16_t collected;       /* capsule contents and bubbles picked up */
 	uint16_t dropped;         /* enemies that should have appeared but the pool had no room for */
@@ -247,6 +248,7 @@ extern struct x2_game_state x2_game;
 void    game_start_level(uint8_t level);
 void    game_tick(uint8_t pad);
 void    game_resume_at(int16_t x, uint16_t scroll);  /* as after losing a life */
+void    game_continue(void);                         /* after the last life: three more, score 0, on from the restart point */
 uint8_t game_ship_hits_background(int16_t x, int16_t y);
 const struct x2_frame *game_frame(uint16_t frame);        /* main program frames first, then the level's */
 uint16_t game_main_frames(void);
