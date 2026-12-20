@@ -16,7 +16,8 @@
 #define X2_FRAMES_PER_TICK  4     /* original: 3 VBLs at 50 Hz ($410); 4 at 60 Hz gives 15 ticks a second */
 
 void    plat_init(void);
-void    plat_load_level(uint8_t level);          /* tiles, palette, sprites into video memory */
+void    plat_load_level(uint8_t level);          /* tiles, palette, sprites and tables of that level; a level
+                                                  * that is not in memory is fetched (the F256 reads it from the SD card) */
 void    plat_wait_frames(uint8_t frames);        /* block until that many display frames after the last call
                                                   * returned ($28D4); at least until the next one */
 uint8_t plat_read_pad(void);                     /* X2_PAD_* bits */
@@ -28,18 +29,23 @@ void    plat_hide_sprite(uint8_t slot);
 #define X2_BLOCK_SHOWN  1
 #define X2_BLOCK_FLASH  2     /* the block as a shape in the flash colour */
 
-/* The big read-only tables come in two sets, and a machine short of address space may
- * keep only one of them in reach at a time (the F256K maps one or the other into the
- * same 8 KB; a cartridge would do the same from its own memory).  The main set is in
- * reach unless the core has asked for the other, which it does only while it reads an
- * attack wave or steps along a flight path, and it uses nothing of the main set until it
- * has switched back.  Nothing in either set is ever written.
- *   X2_TABLES_MAIN   x2_main_frames (gen_common.h), what plat_tile_solid() and
- *                    plat_ship_mask() return
- *   X2_TABLES_PATHS  x2_level_data.waves, .paths and .path_start */
+/* The big read-only tables come in sets, and a machine short of address space may keep
+ * only one of them in reach at a time (the F256 maps one or another into the same 8 KB;
+ * a cartridge would do the same from its own memory).  The main set is in reach unless
+ * the core has asked for another, and the core uses nothing of a set it has switched
+ * away from until it has switched back.  Nothing in any set is ever written.  The
+ * struct x2_level_data itself is always in reach.
+ *   X2_TABLES_MAIN   x2_main_frames (gen_common.h) and everything x2_level_data points
+ *                    to but the waves and paths: the level's frames, definitions,
+ *                    animations, fixed creatures, worms, end creature
+ *   X2_TABLES_PATHS  x2_level_data.waves, .paths and .path_start: asked for while the
+ *                    core reads an attack wave or steps along a flight path
+ *   X2_TABLES_SOLID  what plat_tile_solid() and plat_ship_mask() return: asked for
+ *                    while the ship is tested against the scenery */
 #define X2_TABLES_MAIN   0
 #define X2_TABLES_PATHS  1
 #define X2_TABLES_FRONT  2     /* the front end (front.h): main.c asks for it around every call into it */
+#define X2_TABLES_SOLID  3
 void    plat_tables(uint8_t set);
 #ifdef X2_TEST_TABLES             /* host test: reached through a pointer, so the test can fence the set off */
 extern const struct x2_frame *x2_test_main_frames;

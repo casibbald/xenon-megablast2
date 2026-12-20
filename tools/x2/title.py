@@ -9,7 +9,7 @@ import struct
 from PIL import Image
 
 from . import gfx
-from .export import BLOCK, _array, _embed_chunks
+from .export import _array
 
 FONT_ADDR, FONT_ROWS = 0x9DC0, 22          # 16 x 22, four planes, one glyph per character of FONT_CHARS
 FONT_CHARS = 0x871A
@@ -28,15 +28,6 @@ LINE = 20
 # name, address, number of 20-character lines
 TEXTS = (("CREDIT", 0x878E, 12), ("GET_READY", 0x887E, 1), ("GAME_OVER", 0x8892, 1), ("HIGH_SCORE", 0x8C32, 1),
          ("LOADING", 0x8C46, 1), ("SELECT", 0x8DC8, 9), ("CONTINUE", 0x8F22, 2))
-
-# Where the F256 build keeps it all: 8-bit pixels, one byte each.
-F256_BITMAP_ADDR = 0x36000                 # 320 x 240
-F256_FONT_ADDR = 0x6CC00
-F256_SMALL_ADDR = 0x70500
-F256_LOGO_ADDR = 0x72B00
-F256_STRIP_ADDR = 0x75700                  # one line of text at full size: 320 x 22
-F256_TEMP_ADDR = 0x24000                   # rows picked out of a picture on their way to the screen
-F256_FRONT_ADDR = 0xA000                   # RAM block 5: the front end's code and tables
 
 
 def _glyphs(d, addr, count, rows):
@@ -77,7 +68,7 @@ def _preview(pixels, width, pal, path):
     img.save(path)
 
 
-def export(main_img, outdir, src, assets_rel="../extracted/assets"):
+def export(main_img, outdir, src):
     os.makedirs(outdir, exist_ok=True)
     d = main_img
     chars, small_chars = _cstring(d, FONT_CHARS), _cstring(d, SMALL_CHARS)
@@ -136,26 +127,4 @@ def export(main_img, outdir, src, assets_rel="../extracted/assets"):
     with open(os.path.join(src, "gen_title.h"), "w") as fh:
         fh.write("\n".join(lines) + "\n")
 
-    # F256: where the pictures are loaded, and the block the front end runs from.
-    places = ((F256_FONT_ADDR, len(font)), (F256_SMALL_ADDR, len(small)), (F256_LOGO_ADDR, len(logo)),
-              (F256_STRIP_ADDR, 320 * FONT_ROWS))
-    for (a, n), (b, _) in zip(places, places[1:]):
-        if a + n > b:
-            raise ValueError(f"front-end data at 0x{a:x} runs into 0x{b:x}")
-    f = [lines[0],
-         f"#define X2_FRONT_BITMAP_ADDR 0x{F256_BITMAP_ADDR:x}ul   /* 320 x 240, one byte a pixel */",
-         f"#define X2_FRONT_FONT_ADDR   0x{F256_FONT_ADDR:x}ul",
-         f"#define X2_FRONT_SMALL_ADDR  0x{F256_SMALL_ADDR:x}ul",
-         f"#define X2_FRONT_LOGO_ADDR   0x{F256_LOGO_ADDR:x}ul",
-         f"#define X2_FRONT_STRIP_ADDR  0x{F256_STRIP_ADDR:x}ul   /* work space: a line of text at full size */",
-         f"#define X2_FRONT_TEMP_ADDR   0x{F256_TEMP_ADDR:x}ul   /* work space: the rows of a picture being scaled */",
-         f"#define X2_TABLES_FRONT_BLOCK 0x{F256_FRONT_ADDR // BLOCK:x}",
-         "#pragma section(x2front, 0)",
-         f"#pragma region(x2front, 0x{F256_FRONT_ADDR:x}, 0x{F256_FRONT_ADDR + BLOCK:x}, , , {{x2front}})", ""]
-    f += _embed_chunks("tfont", F256_FONT_ADDR, len(font), f"{assets_rel}/title/font.bin")
-    f += _embed_chunks("tsmall", F256_SMALL_ADDR, len(small), f"{assets_rel}/title/small.bin")
-    f += _embed_chunks("tlogo", F256_LOGO_ADDR, len(logo), f"{assets_rel}/title/logo.bin")
-    f += ["#pragma data(data)"]
-    with open(os.path.join(src, "gen_title_f256.h"), "w") as fh:
-        fh.write("\n".join(f) + "\n")
     return dict(title_font_glyphs=len(chars), title_small_glyphs=len(small_chars), title_bytes=len(font) + len(small) + len(logo))

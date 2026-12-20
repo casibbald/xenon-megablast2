@@ -2,7 +2,7 @@
 """Turn the binaries in ./extracted/bin into ready-to-use assets in ./extracted/assets.
 
 Run tools/extract.py first.  Output per level: tiles.bin / map_f256.bin / palette.clut /
-level_sprites.bin for the Foenix F256K, and tiles.png / level_sprites.png / level.json /
+level_sprites_f256.bin for the Foenix F256K (tools/make_sd.py packs them for the SD card), and tiles.png / level_sprites.png / level.json /
 level_sprites.json / waves.json for the Bevy version.  The shared sprites of the main program go to
 assets/common, the front end's logo and fonts to assets/title.
 """
@@ -12,7 +12,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from x2 import audio, enemies, export, gfx, title  # noqa: E402
+from x2 import audio, enemies, export, gfx, layout, title  # noqa: E402
 
 
 def main():
@@ -54,7 +54,14 @@ def main():
     used = [enemies.frames_used(en) for _, _, en in levels]
     main_used = sorted({0, *ship, *gun, *rear, *(f for part in launcher for f in part)} | {f for u in used for f in u if f < len(main_index)})
     main_map = {f: i for i, f in enumerate(main_used)}
-    export.write_common_header(os.path.join(a.src, "gen_common.h"), [main_index[f] for f in main_used],
+    # The F256 loads only the cells of those frames, so its offsets are into trimmed copies.
+    with open(os.path.join(common, "main_sprites.bin"), "rb") as fh:
+        main_cells, main_entries = export.trim_sprites(fh.read(), main_index, main_used)
+    with open(os.path.join(common, "main_sprites_f256.bin"), "wb") as fh:
+        fh.write(main_cells)
+    report[0].update(frames_in_use=len(main_used), sprite_bytes_in_use=len(main_cells))
+    layout.write_header(os.path.join(a.src, "gen_layout.h"))
+    export.write_common_header(os.path.join(a.src, "gen_common.h"), main_entries,
                                [main_map[f] for f in ship], [main_map[f] for f in gun], [main_map[f] for f in rear],
                                [[main_map[f] for f in part] for part in launcher],
                                enemies.sine_table(main_img), *enemies.bullet_directions(main_img))
@@ -62,9 +69,12 @@ def main():
         own = sorted(f for f in u if f >= len(main_index))
         ids = dict(main_map)
         ids.update({f: len(main_used) + i for i, f in enumerate(own)})
-        export.write_f256_header(os.path.join(a.src, f"gen_level{n}.h"), n, lv, size, out)
-        export.write_data_header(os.path.join(a.src, f"gen_data{n}.h"), n,
-                                 [lv["frame_index"][f - len(main_index)] for f in own], enemies.renumber_frames(en, ids))
+        with open(os.path.join(out, f"level{n}", "level_sprites.bin"), "rb") as fh:
+            cells, entries = export.trim_sprites(fh.read(), lv["frame_index"], [f - len(main_index) for f in own])
+        with open(os.path.join(out, f"level{n}", "level_sprites_f256.bin"), "wb") as fh:
+            fh.write(cells)
+        lv["sprite_bytes_in_use"] = len(cells)
+        export.write_data_header(os.path.join(a.src, f"gen_data{n}.h"), n, entries, enemies.renumber_frames(en, ids))
         del lv["frame_index"]
         lv.update(waves=len(en["waves"]), wave_types=en["types"], paths=len(en["path_start"]),
                   path_words=len(en["paths"]), energy=[en["energy_small"], en["energy_big"]],

@@ -1,0 +1,121 @@
+"""Files for the SD card: each is a list of pieces of memory, which the program reads
+straight to where they belong (plat_load_pack in src/f256k_main.c).
+
+    4 bytes   "X2P1"
+    then, for every piece:  address (3 bytes, low first), length (3 bytes), the bytes
+    6 zero bytes at the end
+
+A level's tables are compiled by oscar64 (src/f256k_level.c) to a PGZ; the pieces of it
+that are tables are taken over, moved from the addresses they were compiled for to the
+blocks they are kept in.
+"""
+import os
+
+from . import layout as L
+
+
+def pack(pieces):
+    out = bytearray(L.PACK_MAGIC)
+    for addr, data in pieces:
+        if not data:
+            continue
+        if addr < 0x10000 and addr + len(data) > L.FRONT_CODE_ADDR:      # never over the program or the front end's code
+            raise ValueError(f"piece at 0x{addr:x} is in the program's memory")
+        if addr + len(data) > L.RAM_END:
+            raise ValueError(f"piece at 0x{addr:x} ends beyond 512 KB")
+        out += addr.to_bytes(3, "little") + len(data).to_bytes(3, "little") + data
+    return bytes(out) + bytes(6)
+
+
+def pieces_of(data):
+    """The pieces of a pack, for checking."""
+    if data[:4] != L.PACK_MAGIC:
+        raise ValueError("not a pack")
+    p, out = 4, []
+    while True:
+        addr, size = int.from_bytes(data[p:p + 3], "little"), int.from_bytes(data[p + 3:p + 6], "little")
+        p += 6
+        if not size:
+            if p != len(data):
+                raise ValueError("bytes after the end of the pack")
+            return out
+        out.append((addr, data[p:p + size]))
+        p += size
+
+
+def pgz_segments(data):
+    if data[:1] != b"Z":
+        raise ValueError("not a PGZ file (24-bit variant)")
+    p, out = 1, []
+    while p < len(data):
+        addr, size = int.from_bytes(data[p:p + 3], "little"), int.from_bytes(data[p + 3:p + 6], "little")
+        if size:
+            out.append((addr, data[p + 6:p + 6 + size]))
+        p += 6 + size
+    return out
+
+
+def _read(*path):
+    with open(os.path.join(*path), "rb") as fh:
+        return fh.read()
+
+
+def _fit(name, data, room):
+    if len(data) > room:
+        raise ValueError(f"{name}: {len(data)} bytes do not fit the {room} set aside (tools/x2/layout.py)")
+    return data
+
+
+def front(assets):
+    t = os.path.join(assets, "title")
+    font, small, logo = _read(t, "font.bin"), _read(t, "small.bin"), _read(t, "logo.bin")
+    _fit("font", font, L.FRONT_SMALL_ADDR - L.FRONT_FONT_ADDR)
+    _fit("small font", small, L.FRONT_LOGO_ADDR - L.FRONT_SMALL_ADDR)
+    _fit("logo", logo, L.FRONT_STRIP_ADDR - L.FRONT_LOGO_ADDR)
+    return pack([(L.FRONT_FONT_ADDR, font), (L.FRONT_SMALL_ADDR, small), (L.FRONT_LOGO_ADDR, logo)])
+
+
+def game(assets):
+    return pack([(L.MAIN_SPRITES_ADDR, _fit("main sprites", _read(assets, "common", "main_sprites_f256.bin"), L.MAIN_SPRITES_SIZE))])
+
+
+def tables(pgz):
+    """The table pieces of a compiled level, at the addresses they are kept at."""
+    out, seen = [], set()
+    for addr, data in pgz_segments(pgz):
+        if L.SLOT_ADDR <= addr < L.SLOT_ADDR + L.BLOCK:
+            base, link, what = L.TABLES_MAIN_ADDR, L.SLOT_ADDR, "main"
+            seen.add(addr)
+        elif L.PATHS_LINK <= addr < L.PATHS_LINK + L.BLOCK:
+            base, link, what = L.TABLES_PATHS_ADDR, L.PATHS_LINK, "paths"
+            seen.add(addr)
+        else:
+            continue                                   # the stub program round the tables
+        if addr + len(data) > link + L.BLOCK:
+            raise ValueError(f"the {what} tables run out of their block")
+        out.append((base + addr - link, data))
+    for want, name in ((L.MAIN_HEAD, "level's struct"), (L.MAIN_FRAMES, "main program's frames"), (L.PATHS_LINK, "waves and paths")):
+        if want not in seen:
+            raise ValueError(f"the compiled tables have no {name} at 0x{want:x}")
+    return out
+
+
+def solid(assets, n):
+    """The solid block: ship mask, palette, mask index, masks."""
+    lv = os.path.join(assets, f"level{n}")
+    block = bytearray(L.SOLID_MASKS - L.SLOT_ADDR)
+    for at, data, room in ((L.SOLID_SHIP_MASK, _read(assets, "common", "ship_mask.bin"), L.SOLID_PALETTE - L.SOLID_SHIP_MASK),
+                           (L.SOLID_PALETTE, _read(lv, "palette.clut"), L.SOLID_INDEX - L.SOLID_PALETTE),
+                           (L.SOLID_INDEX, _read(lv, "solid_index.bin"), L.SOLID_INDEX_SIZE)):
+        _fit(f"level {n} solid block", data, room)
+        block[at - L.SLOT_ADDR:at - L.SLOT_ADDR + len(data)] = data
+    masks = _fit(f"level {n} solid masks", _read(lv, "solid_masks.bin"), L.SLOT_ADDR + L.BLOCK - L.SOLID_MASKS)
+    return (L.TABLES_SOLID_ADDR, bytes(block) + masks)
+
+
+def level(assets, n, pgz):
+    lv = os.path.join(assets, f"level{n}")
+    return pack([(L.TILES_ADDR, _fit(f"level {n} tiles", _read(lv, "tiles.bin"), L.TILES_SIZE)),
+                 (L.MAP_COPY_ADDR, _fit(f"level {n} map", _read(lv, "map_f256.bin"), L.MAP_SIZE)),
+                 (L.LEVEL_SPRITES_ADDR, _fit(f"level {n} sprites", _read(lv, "level_sprites_f256.bin"), L.LEVEL_SPRITES_SIZE)),
+                 solid(assets, n)] + tables(pgz))

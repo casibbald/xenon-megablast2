@@ -245,7 +245,8 @@ struct x2_game_state
 
 extern struct x2_game_state x2_game;
 
-void    game_start_level(uint8_t level);
+void    game_start_level(uint8_t level);              /* a new game */
+void    game_enter_level(uint8_t level);              /* the next level of a game */
 void    game_tick(uint8_t pad);
 void    game_resume_at(int16_t x, uint16_t scroll);  /* as after losing a life */
 void    game_continue(void);                         /* after the last life: three more, score 0, on from the restart point */

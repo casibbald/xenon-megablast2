@@ -29,6 +29,8 @@ struct x2_sprite_header
 /* One entry of the generated frame tables (gen_common.h, gen_dataN.h): where the
  * converted sprite cell sits in its sprite block, how it is placed, and its collision
  * box (the four words in front of a frame in the original, relative to its corner). */
+#define X2_LEVELS  5
+
 struct x2_frame
 {
 	uint32_t offset;         /* byte offset of the cell inside the sprite block */

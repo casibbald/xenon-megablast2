@@ -81,9 +81,27 @@ static void get_ready(void)
 	x2_game.resumed = 0;
 }
 
+/* $8FDE: a level that is not in memory is fetched, with "LOADING LEVEL n" on the
+ * screen meanwhile; then "GET READY PLAYER 1". */
+static void enter(uint8_t level, uint8_t new_game)
+{
+	static uint8_t loaded;
+
+	if (loaded != level)
+		FRONT(front_loading(level, 0));
+	if (new_game)
+		game_start_level(level);
+	else
+		game_enter_level(level);
+	if (loaded != level)
+		FRONT(front_loading(level, 1));
+	loaded = level;
+	get_ready();
+}
+
 int main(int argc, char *argv[])
 {
-	uint8_t on, loaded = 0;
+	uint8_t on;
 
 	(void)argc;
 	(void)argv;
@@ -91,13 +109,7 @@ int main(int argc, char *argv[])
 	for (;;)                                     /* $798A */
 	{
 		FRONT(front_title(); front_select());
-		if (loaded != 1)                         /* $8FDE: only a level that is not in memory is fetched */
-			FRONT(front_loading(1, 0));
-		game_start_level(1);
-		if (loaded != 1)
-			FRONT(front_loading(1, 1));
-		loaded = 1;
-		get_ready();
+		enter(1, 1);
 		do                                       /* $7A58 */
 		{
 			game_tick(plat_read_pad());
@@ -110,6 +122,16 @@ int main(int argc, char *argv[])
 				FRONT(on = front_game_end(x2_game.score));
 				if (on)
 					game_continue();
+			}
+			else if (x2_game.level_done == 1)    /* $7E58: the level is finished (the shop would come first) */
+			{
+				if (x2_game.level == X2_LEVELS)
+				{
+					front_credits++;             /* $7DF0: a credit for the whole round, */
+					enter(1, 0);                 /* which starts again ($7E84; its second, harder time round is not ported) */
+				}
+				else
+					enter(x2_game.level + 1, 0);
 			}
 			if (x2_game.resumed)                 /* a life was lost: the scene at the restart point is ready */
 				get_ready();

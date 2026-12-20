@@ -3,9 +3,10 @@
  *   - the ship silhouette never overlaps a solid background pixel,
  *   - no shot is left inside an enemy's box and no enemy's box is left on the ship's,
  *   - enemies, bullets and their flight-path scripts stay inside their tables and pools,
- *   - the core only reads the set of tables it has asked for (platform.h): each set is
- *     kept in memory of its own, and the one not asked for is made unreadable, so a
- *     read from the wrong set stops the test with a memory fault.
+ *   - the core only reads the set of tables it has asked for (platform.h): each set -
+ *     the level's own tables included - is kept in memory of its own, and the ones not
+ *     asked for are made unreadable, so a read from the wrong set stops the test with a
+ *     memory fault.
  *
  *   make test            (needs ./extracted/assets from tools/export_assets.py)
  */
@@ -104,17 +105,23 @@ void plat_set_block_tile(uint8_t cell, uint16_t tile)
 		block_tiles[cell] = tile;
 	block_changes++;
 }
-/* ---- the two sets of tables, each in memory of its own; only the one asked for can be
- * read, and neither can be written ---- */
+/* ---- the sets of tables, each in memory of its own; only the one asked for can be
+ * read, and none can be written ---- */
 #define FENCE_SIZE (1L << 16)
-static struct { unsigned char *base; long used; } fence[2];
+#define FENCES     4            /* numbered as the sets are; the front end's is not used here */
+static struct { unsigned char *base; long used; } fence[FENCES];
 static struct x2_level_data fenced_level;
 static const unsigned char *fenced_solid, *fenced_mask;
 const struct x2_frame *x2_test_main_frames;
 static uint8_t tables_now = X2_TABLES_MAIN;
 static long table_switches;
 
-static const void *fence_put(int set, const void *data, long n)
+struct table_sizes { long frames, defs, anims, fixed, fixed_defs, fixed_tiles, pickups; };
+#define SIZES(n) { sizeof x2_l##n##_frames, sizeof x2_l##n##_defs, sizeof x2_l##n##_anims, sizeof x2_l##n##_fixed, \
+                   sizeof x2_l##n##_fixed_defs, sizeof x2_l##n##_fixed_tiles, sizeof x2_l##n##_pickups }
+static const struct table_sizes table_sizes[5] = { SIZES(1), SIZES(2), SIZES(3), SIZES(4), SIZES(5) };
+
+static void *fence_put(int set, const void *data, long n)
 {
 	unsigned char *at = fence[set].base + fence[set].used;
 
@@ -128,9 +135,12 @@ static const void *fence_put(int set, const void *data, long n)
 static void fence_tables(long solid_len, long mask_len)
 {
 	const struct x2_level_data *lv = levels[level_no - 1];
+	const struct table_sizes *z = &table_sizes[level_no - 1];
+	struct x2_snake_def *snake;
+	struct x2_boss_def *boss;
 	int i;
 
-	for (i = 0; i < 2; i++)
+	for (i = 0; i < FENCES; i++)
 	{
 		fence[i].base = mmap(NULL, FENCE_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 		if (fence[i].base == MAP_FAILED)
@@ -141,11 +151,31 @@ static void fence_tables(long solid_len, long mask_len)
 	fenced_level.paths = fence_put(X2_TABLES_PATHS, lv->paths, (long)path_words[level_no - 1] * (long)sizeof *lv->paths);
 	fenced_level.path_start = fence_put(X2_TABLES_PATHS, lv->path_start, (long)lv->n_paths * (long)sizeof *lv->path_start);
 	x2_test_main_frames = fence_put(X2_TABLES_MAIN, x2_main_frames, (long)sizeof x2_main_frames);
-	fenced_solid = fence_put(X2_TABLES_MAIN, solid, solid_len);
-	fenced_mask = fence_put(X2_TABLES_MAIN, mask, mask_len);
-	if (mprotect(fence[X2_TABLES_MAIN].base, FENCE_SIZE, PROT_READ)
-	    || mprotect(fence[X2_TABLES_PATHS].base, FENCE_SIZE, PROT_NONE))
-		exit(2);
+	fenced_level.frames = fence_put(X2_TABLES_MAIN, lv->frames, z->frames);
+	fenced_level.defs = fence_put(X2_TABLES_MAIN, lv->defs, z->defs);
+	fenced_level.anims = fence_put(X2_TABLES_MAIN, lv->anims, z->anims);
+	fenced_level.fixed = fence_put(X2_TABLES_MAIN, lv->fixed, z->fixed);
+	fenced_level.fixed_defs = fence_put(X2_TABLES_MAIN, lv->fixed_defs, z->fixed_defs);
+	fenced_level.fixed_tiles = fence_put(X2_TABLES_MAIN, lv->fixed_tiles, z->fixed_tiles);
+	fenced_level.pickup_anims = fence_put(X2_TABLES_MAIN, lv->pickup_anims, z->pickups);
+	if (lv->snake)
+	{
+		snake = fence_put(X2_TABLES_MAIN, lv->snake, (long)sizeof *lv->snake);
+		snake->holes = fence_put(X2_TABLES_MAIN, lv->snake->holes, (long)lv->snake->n_holes * (long)sizeof *lv->snake->holes);
+		snake->cells = fence_put(X2_TABLES_MAIN, lv->snake->cells, (long)lv->snake->n_holes * (long)sizeof *lv->snake->cells);
+		fenced_level.snake = snake;
+	}
+	if (lv->boss)
+	{
+		boss = fence_put(X2_TABLES_MAIN, lv->boss, (long)sizeof *lv->boss);
+		boss->tiles = fence_put(X2_TABLES_MAIN, lv->boss->tiles, (long)lv->boss->cols * lv->boss->rows * (long)sizeof *lv->boss->tiles);
+		fenced_level.boss = boss;
+	}
+	fenced_solid = fence_put(X2_TABLES_SOLID, solid, solid_len);
+	fenced_mask = fence_put(X2_TABLES_SOLID, mask, mask_len);
+	for (i = 0; i < FENCES; i++)
+		if (mprotect(fence[i].base, FENCE_SIZE, i == X2_TABLES_MAIN ? PROT_READ : PROT_NONE))
+			exit(2);
 	tables_now = X2_TABLES_MAIN;
 }
 
@@ -720,6 +750,43 @@ static void lives_and_continue(void)
 	}
 }
 
+/* A level whose end creature is not in the port yet is finished when its scroll reaches
+ * the top of the map (provisional). */
+static void end_without_creature(void)
+{
+	long t, done = -1;
+	int x;
+
+	if (levels[level_no - 1]->boss)
+		return;
+	memcpy(map, first_map, (size_t)map_len);
+	game_start_level(level_no);
+	x2_game.levels_done = 0;
+	for (x = 24; x < 300 && (overlaps_pixels(x, X2_SHIP_START_Y, 8) || overlaps_pixels(x, X2_SHIP_START_Y, 0)); x += 4)
+		;
+	if (x >= 300)
+	{
+		printf("FAIL level end: no room for the ship at the top of the map\n");
+		failures++;
+		return;
+	}
+	game_resume_at((int16_t)x, 8);
+	x2_game.wave_mark = x2_game.fixed_mark = 0;        /* nothing more appears */
+	for (t = 0; t < 3000 && done < 0; t++)
+	{
+		x2_game.energy = X2_SHIP_ENERGY;
+		game_tick(0);
+		if (x2_game.level_done)
+			done = t;
+	}
+	printf("%-12s finished at tick %ld with the scroll at %u\n", "level end", done, x2_game.scroll_y);
+	if (done < 0 || x2_game.levels_done != 1 || x2_game.scroll_y != 0)
+	{
+		printf("FAIL level end: the level did not finish at the top of its map\n");
+		failures++;
+	}
+}
+
 static uint8_t up_and_fire(long t) { return (uint8_t)(X2_PAD_UP | ((t & 1) ? X2_PAD_FIRE : 0)); }
 static uint8_t random_pad(long t)
 {
@@ -768,6 +835,7 @@ int main(int argc, char *argv[])
 	tour();
 	end_creature();
 	lives_and_continue();
+	end_without_creature();
 	printf("            the core changed table set %ld times\n", table_switches);
 	if (!table_switches)
 		failures++;

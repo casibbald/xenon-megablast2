@@ -77,7 +77,7 @@ static const uint8_t *cell_solid(int16_t col, uint16_t row)
 
 uint8_t game_ship_hits_background(int16_t x, int16_t y)
 {
-	const uint8_t *mask = plat_ship_mask();
+	const uint8_t *mask;
 	const uint8_t *s0 = empty_cell, *s1 = empty_cell, *s2 = empty_cell;
 	int16_t bx = x - X2_SHIP_BOX;
 	uint16_t wy = x2_game.scroll_y + (uint16_t)(y - X2_SHIP_BOX);
@@ -85,8 +85,10 @@ uint8_t game_ship_hits_background(int16_t x, int16_t y)
 	int16_t col = bx >> 4;
 	uint16_t row = 0xffffu;
 	uint16_t hi, lo, w0, w1, w2;
-	uint8_t r, fy;
+	uint8_t r, fy, hit = 0;
 
+	plat_tables(X2_TABLES_SOLID);
+	mask = plat_ship_mask();
 	for (r = 0; r < X2_SHIP_MASK_ROWS; r++, wy++, mask += 4)
 	{
 		hi = ((uint16_t)mask[0] << 8) | mask[1];
@@ -116,9 +118,13 @@ uint8_t game_ship_hits_background(int16_t x, int16_t y)
 		if ((w0 & (((uint16_t)s0[fy] << 8) | s0[fy + 1]))
 		    | (w1 & (((uint16_t)s1[fy] << 8) | s1[fy + 1]))
 		    | (w2 & (((uint16_t)s2[fy] << 8) | s2[fy + 1])))
-			return 1;
+		{
+			hit = 1;
+			break;
+		}
 	}
-	return 0;
+	plat_tables(X2_TABLES_MAIN);
+	return hit;
 }
 
 static void clear_objects(void)
@@ -191,6 +197,12 @@ static void enter_level(uint8_t level)
 	x2_game.fixed_mark = X2_FIRST_MARK;
 	x2_game.checkpoint_x = X2_SHIP_START_X;
 	x2_game.checkpoint_scroll = X2_SCROLL_START;
+}
+
+/* $7E58: on to another level with the ship, score, lives and cash as they are. */
+void game_enter_level(uint8_t level)
+{
+	enter_level(level);
 }
 
 void game_start_level(uint8_t level)
@@ -525,10 +537,15 @@ static void start_wave(const struct x2_wave *w)
 	uint16_t start;
 	uint8_t n, slot, head, d, wave;
 
+	plat_tables(X2_TABLES_MAIN);               /* the definitions are in the main set */
 	if (w->type >= lv->n_types || w->path == 0 || w->path > lv->n_paths
 	    || (lv->defs[w->type].flags & X2_DEF_UNSUPPORTED))
+	{
+		plat_tables(X2_TABLES_PATHS);
 		return;
+	}
 	x2_game.waves_started++;
+	plat_tables(X2_TABLES_PATHS);
 	start = lv->path_start[w->path - 1];
 	first = lv->paths[start];
 	first_x = lv->paths[start + 1];
@@ -1744,6 +1761,13 @@ static void end_level(void)
 			spawn_blast((int16_t)random_below(320), (int16_t)random_below(X2_SCREEN_ROWS), 1);
 			x2_game.blasts_due--;
 		}
+	/* Provisional: a level whose end creature is not in the port yet is finished when
+	 * the scroll reaches the top of its map. */
+	if (!level_data->boss && x2_game.scroll_y == 0 && !x2_game.level_done && !x2_game.dying)
+	{
+		x2_game.levels_done++;
+		x2_game.level_done = X2_LEVEL_DONE_TICKS;
+	}
 	if (!x2_game.ending || x2_game.blasts_due)
 		return;
 	for (i = 0; i < X2_MAX_ENEMIES; i++)
@@ -2016,8 +2040,8 @@ void game_tick(uint8_t pad)
 			game_start_level(x2_game.level);
 		return;
 	}
-	if (x2_game.level_done)                    /* provisional: the next level is not in the build yet, */
-	{                                          /* so the same one starts again with everything kept */
+	if (x2_game.level_done)                    /* the pause after a finished level.  main.c moves on to the */
+	{                                          /* next level in its last tick; left alone, the same one starts again */
 		if (--x2_game.level_done == 0)
 			enter_level(x2_game.level);
 		return;

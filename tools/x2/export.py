@@ -174,20 +174,10 @@ def export_level(data, outdir, n, extra_words=(), overlay_words=()):
                 sprite_frames=len(frames), sprite_bytes=sprite_bytes, oversize_sprites=oversize, frame_index=index, tile_ids=ids)
 
 
-# F256K memory layout used by src/f256k_main.c (512 KB machine, program in the low 64 KB)
-F256_TILES_ADDR, F256_MAP_ADDR, F256_LEVEL_SPRITES_ADDR, F256_MAIN_SPRITES_ADDR = 0x10000, 0x28000, 0x2C000, 0x4C000
-F256_BLOCK_MAP_ADDR = 0x2B000   # the level map is 300 x 20 words and ends at 0x2AEE0
-# The two sets of read-only tables (platform.h) are 8 KB blocks that the program maps, one
-# at a time, into MMU slot 5 ($A000-$BFFF).  oscar64 links a table at its load address and
-# keeps the low 16 bits for pointers, so each block is loaded at an address that ends in
-# $A000: the two such blocks the video data leaves free.  The contents only depend on the
-# slot, so a later image builder (a cartridge) can put the blocks anywhere and only has to
-# change the block numbers.
-F256_TABLES_SLOT = 5
-F256_TABLES_MAIN_ADDR, F256_TABLES_PATHS_ADDR = 0x7A000, 0x4A000
-TABLES_MAIN, TABLES_PATHS = "x2tab_main", "x2tab_paths"
-BLOCK = 0x2000
-CHUNK = 0x10000
+# Sections of the F256 build of a level's tables (src/f256k_level.c, tools/x2/layout.py):
+# the level's struct, the main program's frames, the level's other tables, and the
+# waves and flight paths, which are in a block of their own.
+SECTION_HEAD, SECTION_FRAMES, SECTION_MAIN, SECTION_PATHS = "x2lv_head", "x2lv_frames", "x2lv_main", "x2lv_paths"
 SHIP_FRAME_TABLE = 0x6906   # 13 frame pointers indexed by the ship's tilt (-6..6)
 
 
@@ -237,19 +227,18 @@ def ship_frames(main_img, main_index):
     return [ids[a] for a in struct.unpack_from(">13I", main_img, SHIP_FRAME_TABLE - gfx.MAIN_BASE)]
 
 
-def _embed_chunks(tag, addr, length, path):
-    """oscar64 #pragma/#embed blocks placing a file at a 24-bit address, 64 KB per region."""
-    out = []
-    for i, off in enumerate(range(0, length, CHUNK)):
-        n = min(CHUNK, length - off)
-        name = f"{tag}{i}"
-        out += [f"#pragma section({name}, 0)",
-                f"#pragma region({name}, 0x{addr + off:x}, 0x{addr + off + ((n + 0xFF) & ~0xFF):x}, , , {{{name}}})",
-                f"#pragma data({name})",
-                f"__export const char x2_{name}[] = {{",
-                f"\t#embed {n} {off} \"{path}\"",
-                "};"]
-    return out
+def trim_sprites(blob, index, used):
+    """The cells of the frames in `used` (ids into `index`), back to back, and copies of
+    their index entries with the new offsets.  The F256 only loads these."""
+    out, entries = bytearray(), []
+    for f in used:
+        e = dict(index[f])
+        if e["f256"]:
+            cell, off = e["f256"]["cell"], e["f256"]["offset"]
+            e["f256"] = dict(cell=cell, offset=len(out))
+            out += blob[off:off + cell * cell]
+        entries.append(e)
+    return bytes(out), entries
 
 
 def _frame_table(name, index):
@@ -268,12 +257,15 @@ def _array(ctype, name, values, per_line=16):
     return lines + ["};"]
 
 
-def _in_set(section, lines):
-    """Tables that a machine short of address space keeps in a set of their own (see
-    platform.h): the front end that wants that names the sections and defines
-    X2_BANKED_TABLES before it includes the generated headers."""
-    return (["#ifdef X2_BANKED_TABLES", f"#pragma data({section})", "#endif"] + lines
-            + ["#ifdef X2_BANKED_TABLES", "#pragma data(data)", "#endif"])
+def _section(name):
+    """From here on the tables go to this section - in the F256 build of a level's tables,
+    which names the sections and defines X2_BANKED_TABLES; other builds see plain arrays."""
+    return ["#ifdef X2_BANKED_TABLES", f"#pragma data({name})", "#endif"]
+
+
+KEPT = ["#ifndef X2_KEPT", "#ifdef X2_BANKED_TABLES",
+        "#define X2_KEPT __export const      /* nothing else in that build refers to it */",
+        "#else", "#define X2_KEPT static const", "#endif", "#endif"]
 
 
 def frame_ids(main_index, level_index):
@@ -300,7 +292,12 @@ def write_common_header(path, main_index, ship_frames, gun, rear, launcher, sine
              "/* sine, amplitude 64, 256 steps per turn; +64 gives the cosine ($9C80) */"]
     lines += _array("int8_t", "x2_sine", sine) + ["", "/* bullet directions x 16384, 0 = up, clockwise ($4140, $4160) */"]
     lines += _array("int16_t", "x2_bullet_dx", bullet_dx) + _array("int16_t", "x2_bullet_dy", bullet_dy) + [""]
-    lines += _in_set(TABLES_MAIN, _frame_table("x2_main_frames", main_index)) + ["", "#endif"]
+    table = _frame_table("x2_main_frames", main_index)
+    table[0] = table[0].replace("static const", "X2_KEPT")
+    lines += ["/* The frames of the main program's sprites.  The F256 program does not hold the table:",
+              " * it is loaded with a level, at a fixed place in the main block of tables. */",
+              "#ifdef X2_LOADED_TABLES", "#define x2_main_frames ((const struct x2_frame *)X2_MAIN_FRAMES_ADDR)", "#else"]
+    lines += KEPT + _section(SECTION_FRAMES) + table + _section("data") + ["#endif", "", "#endif"]
     with open(path, "w") as fh:
         fh.write("\n".join(lines) + "\n")
 
@@ -314,15 +311,15 @@ def write_data_header(path, n, level_index, enemies):
             raise ValueError(f"level {n}: wave entry does not fit struct x2_wave: {w}")
     lines = [f"/* Generated by tools/export_assets.py for level {n} - do not edit, do not commit. */",
              f"#ifndef X2_GEN_DATA{n}_H", f"#define X2_GEN_DATA{n}_H", ""]
-    lines += _frame_table(p + "frames", level_index) + [""]
-    lines += _in_set(TABLES_PATHS, [f"static const struct x2_wave {p}waves[] = {{"]
-                     + ["\t{%d, %d, %d, %d, %d, %d, %d}," % (w["scroll"], w["type"], w["count"], w["path"], w["spacing"],
-                                                             w["fire"], w["speed"]) for w in e["waves"]] + ["};"])
+    lines += KEPT + _section(SECTION_MAIN) + _frame_table(p + "frames", level_index) + [""]
+    lines += (_section(SECTION_PATHS) + [f"static const struct x2_wave {p}waves[] = {{"]
+              + ["\t{%d, %d, %d, %d, %d, %d, %d}," % (w["scroll"], w["type"], w["count"], w["path"], w["spacing"],
+                                                      w["fire"], w["speed"]) for w in e["waves"]] + ["};"] + _section(SECTION_MAIN))
     lines += [f"static const struct x2_wave_def {p}defs[] = {{"]
     lines += ["\t{%d, %d, %d, %d}," % (d["score"], d["anim"], d["flags"], d["next"]) for d in e["defs"]] + ["};"]
     lines += _array("uint16_t", p + "anims", e["anims"], 12)
-    lines += _in_set(TABLES_PATHS, _array("int16_t", p + "paths", e["paths"])
-                     + _array("uint16_t", p + "path_start", e["path_start"]))
+    lines += (_section(SECTION_PATHS) + _array("int16_t", p + "paths", e["paths"])
+              + _array("uint16_t", p + "path_start", e["path_start"]) + _section(SECTION_MAIN))
     lines += [f"static const struct x2_fixed {p}fixed[] = {{"]
     lines += ["\t{%d, %d, %d, %d, %d, %d}," % (f["scroll"], f["type"], f["param"], f["x"], f["y"], f["side"])
               for f in e["fixed"]] + ["};"]
@@ -352,7 +349,7 @@ def write_data_header(path, n, level_index, enemies):
                   "	{" + ", ".join("{" + join(m) + "}" for m in bs["mouth"]) + "}, {" + join(bs["mouth_cells"]) + "},",
                   "	{" + join(bs["spot_frames"]) + "}, " + str(bs["part_frame"]) + ", {" + join(bs["head_frames"]) + "}, {"
                   + join(bs["bullet_frames"]) + "},", "};"]
-    lines += ["", f"static const struct x2_level_data x2_level{n}_data = {{",
+    lines += [""] + _section(SECTION_HEAD) + [f"X2_KEPT struct x2_level_data x2_level{n}_data = {{",
               f"\t{p}frames, {len(level_index)},", f"\t{p}waves, {len(e['waves'])},",
               f"\t{p}defs, {e['types']},", f"\t{p}anims,", f"\t{p}paths, {p}path_start, {len(e['path_start'])},",
               f"\t{e['explosion_small']}, {e['explosion_big']}, {e['bullet_frame']},",
@@ -361,49 +358,6 @@ def write_data_header(path, n, level_index, enemies):
               f"\t{e['ship_explosion']}, {p}pickups, {e['bubble_small']}, {e['bubble_big']},",
               f"\t{e['midway_y']}, {e['midway_scroll']}, {e['arena_top']}, {e['arena_bottom']}, {e['cash_mid']}, {e['cash_end']},",
               f"\t{'&' + p + 'snake' if sn else '0'}, {'&' + p + 'boss' if bs else '0'},",
-              "};", "", "#endif"]
-    with open(path, "w") as fh:
-        fh.write("\n".join(lines) + "\n")
-
-
-def write_f256_header(path, n, level, main_bytes, assets_dir, assets_rel="../extracted/assets"):
-    """Generated C header for one level on the F256K: addresses and embedded assets."""
-    def table(name, file):
-        # The sections of the table blocks are "packed": otherwise oscar64 moves an array
-        # of up to 256 bytes that would cross a page to the next page with 16-bit
-        # arithmetic, which throws it and everything after it out of a region above 64 KB.
-        with open(os.path.join(assets_dir, file), "rb") as fh:
-            return _array("unsigned char", name, list(fh.read()), 32)
-
-    lv = f"{assets_rel}/level{n}"
-    lines = [f"/* Generated by tools/export_assets.py for level {n} - do not edit, do not commit. */",
-             f"#define X2_TILES_ADDR          0x{F256_TILES_ADDR:x}ul",
-             f"#define X2_TILE_SETS           {level['tile_sets']}",
-             f"#define X2_MAP_ADDR            0x{F256_MAP_ADDR:x}ul",
-             f"#define X2_BLOCK_MAP_ADDR      0x{F256_BLOCK_MAP_ADDR:x}ul   /* a small second tile map, after the level's */",
-             f"#define X2_LEVEL_SPRITES_ADDR  0x{F256_LEVEL_SPRITES_ADDR:x}ul",
-             f"#define X2_MAIN_SPRITES_ADDR   0x{F256_MAIN_SPRITES_ADDR:x}ul",
-             "", "/* read-only tables kept in two 8 KB blocks, one at a time in an MMU slot (platform.h) */",
-             "#define X2_BANKED_TABLES",
-             f"#define X2_TABLES_SLOT         {F256_TABLES_SLOT}",
-             f"#define X2_TABLES_MAIN_BLOCK   0x{F256_TABLES_MAIN_ADDR // BLOCK:x}",
-             f"#define X2_TABLES_PATHS_BLOCK  0x{F256_TABLES_PATHS_ADDR // BLOCK:x}"]
-    for section, addr in ((TABLES_MAIN, F256_TABLES_MAIN_ADDR), (TABLES_PATHS, F256_TABLES_PATHS_ADDR)):
-        if (addr & 0xFFFF) != F256_TABLES_SLOT * BLOCK:
-            raise ValueError(f"table block at 0x{addr:x} would not be linked for slot {F256_TABLES_SLOT}")
-        lines += [f"#pragma section({section}, 0, , , packed)",   # packed: see table() below
-                  f"#pragma region({section}, 0x{addr:x}, 0x{addr + BLOCK:x}, , , {{{section}}})"]
-    if F256_LEVEL_SPRITES_ADDR + level["sprite_bytes"] > F256_TABLES_PATHS_ADDR \
-            or not F256_MAIN_SPRITES_ADDR + main_bytes <= F256_TABLES_MAIN_ADDR:
-        raise ValueError(f"level {n}: the sprite data runs into a table block")
-    lines.append("")
-    lines += _embed_chunks("tiles", F256_TILES_ADDR, level["tile_bytes"], f"{lv}/tiles.bin")
-    lines += _embed_chunks("map", F256_MAP_ADDR, 300 * 20 * 2, f"{lv}/map_f256.bin")
-    lines += _embed_chunks("lspr", F256_LEVEL_SPRITES_ADDR, level["sprite_bytes"], f"{lv}/level_sprites.bin")
-    lines += _embed_chunks("mspr", F256_MAIN_SPRITES_ADDR, main_bytes, f"{assets_rel}/common/main_sprites.bin")
-    lines += ["#pragma data(data)", "", "static const char x2_clut[] = {", f"\t#embed \"{lv}/palette.clut\"", "};",
-              f"#pragma data({TABLES_MAIN})"]
-    lines += table("x2_tile_solid", f"level{n}/solid_masks.bin") + table("x2_tile_mask", f"level{n}/solid_index.bin")
-    lines += table("x2_ship_mask", "common/ship_mask.bin") + ["#pragma data(data)"]
+              "};"] + _section("data") + ["", "#endif"]
     with open(path, "w") as fh:
         fh.write("\n".join(lines) + "\n")

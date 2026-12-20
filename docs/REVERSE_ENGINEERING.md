@@ -503,7 +503,13 @@ of section 4.)
   takes a letter, and the next starts from it.
 * **Continue** (`$8E7C`): "CONTINUE GAME" at line 80, a count from 9 to 0 at line 120
   (one step every 8 frames, 79 frames in all) and the credits. Fire in time continues.
-  A finished level adds a credit (`$7DF0`).
+  Finishing level 5 adds a credit (`$7DF0`).
+* **After a level** (`$7E58`, when the shop is done): the level number goes up; after 5
+  it is 1 again and the round counter `$E18` goes up. The level is fetched (`$8FDE`,
+  with its "LOADING" line if it is not in memory - the main program keeps a clean copy
+  of each level module it has read and plays on a copy of that), the weapons are
+  fitted again (`$755E`) and play resumes through `$76B0`, so "GET READY PLAYER 1"
+  comes next.
 * Two players take turns (`$428` is whose turn, `$A03`/`$A04` who is still in the
   game); that is not decoded further.
 

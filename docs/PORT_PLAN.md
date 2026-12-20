@@ -29,10 +29,12 @@ The F256K tile data has been checked by rebuilding the level 1 and level 4 maps 
   Its makefile is in `make/` and the binary lands in `bin/oscar64`.
 * **Hardware library**: `sdwfrost/f256lib-oscar64` (tile maps, sprites, CLUTs, kernel
   events, far memory, PSG/SID/OPL3/MIDI helpers).
-* **Assets**: placed at 24-bit addresses with `#pragma section/region/data` + `#embed`;
-  `tools/export_assets.py` generates `src/gen_levelN.h` with those blocks and the palette.
-  The portable tables go to `src/gen_common.h` (main program: sprite frames, sine table)
-  and `src/gen_dataN.h` (level: sprite frames, waves, definitions, animations, paths).
+* **Assets**: `tools/export_assets.py` writes the pictures as plain files under
+  `extracted/assets/` and the tables as C: `src/gen_common.h` (main program: sprite
+  frames, sine table), `src/gen_dataN.h` (level: sprite frames, waves, definitions,
+  animations, paths), `src/gen_title.h` (front end) and `src/gen_layout.h` (where
+  everything is kept on the F256, from `tools/x2/layout.py`). `tools/make_sd.py` packs
+  the pictures and each level's compiled tables into the files the program loads.
 * **Upload**: `FoenixRetro/FoenixMgr` over the USB debug port (`make upload PORT=...`,
   command line not tried yet). **Emulator**: `FoenixRetro/junior-emulator` (Windows, Mac,
   Linux; needs SDL2).
@@ -40,11 +42,11 @@ The F256K tile data has been checked by rebuilding the level 1 and level 4 maps 
   that emits ca65 source - not needed for the C port.
 
 `make deps` clones all of these into `third_party/` (git-ignored); `make toolchain`
-builds oscar64; `make f256k` builds `build/xenon2.pgz`.
+builds oscar64; `make f256k` builds everything that goes on the SD card into `build/sd/`.
 
-Current state: `src/f256k_main.c` + `src/main.c` + `src/game.c` compile to a 276 KB PGZ
-(level 1 tiles at $010000, map at $028000, level sprites at $02C000, common sprites at
-$04C000, 30 KB of program and tables from $0280). In the Foenijs web emulator
+Current state: `src/f256k_main.c` + `src/main.c` + `src/game.c` + the front end compile
+to a 34 KB PGZ that is the program alone; the pictures, sprites and tables are in files
+beside it on the card ("Loading from the SD card" below). In the Foenijs web emulator
 (https://www.white-flame.com/foenijs/, F256K model) it shows the level 1 map with the
 right colours, scrolls it at one pixel per tick (15 ticks a second), draws the player
 ship with its tilt frames, moves it with the original's speeds, rewinds it out of the
@@ -69,30 +71,113 @@ I/O and $E000-$FFFF the kernel. The port uses them like this:
 | 5 | $A000-$BFFF | A window on the big read-only tables, one 8 KB block at a time - or on the front end, which is code and tables in RAM block 5 (7.0 KB of 8.2) |
 | 7 | $E000-$FFFF | The kernel; f256lib maps other memory here, with interrupts off, for its far pokes |
 
-The tables come in two sets (`src/platform.h`): the *main* set (sprite frames of the main
-program, tile solidity masks and their index, the ship's mask: 7.8 KB for level 1) and
-the *paths* set (attack waves, flight paths and where each path starts: 8.0 KB of 8.2
-for level 1). The main set is in the window unless the core has asked for the other,
-which it does only while it scans the waves or steps an object along its path
-(`plat_tables()`; on the F256K that is one store to the MMU). The core takes what it
-needs of a wave by value before it switches back, so it never holds a pointer into a set
-that is out of reach. `make test` checks exactly that: it keeps each set in memory of its
-own and makes the one not asked for unreadable, so a wrong read stops the test with a
-memory fault (and both are read-only, so a write would too).
+The tables come in sets (`src/platform.h`), each an 8 KB block, one at a time in the
+window:
 
-How the blocks get there without a change to the compiler: oscar64 links a table at the
-address it is loaded at, and keeps the low 16 bits for pointers. So each block is given
-a region in high memory whose address ends in $A000 - `$7A000` and `$4A000`, the two such
-blocks the video data leaves free - and its tables come out linked for the window. The
-PGZ loads them there like the tiles and sprites. The generated headers carry the section
-pragmas (`#ifdef X2_BANKED_TABLES`), so the host build and a later Bevy build see plain
-arrays.
+* the *main* set: the sprite frames of the main program and everything the level's
+  struct points to but its waves and paths - the level's own frames, definitions,
+  animations, fixed creatures, worms, end creature (7.0 KB of 8.2 for level 1);
+* the *paths* set: attack waves, flight paths and where each path starts (8.0 KB for
+  level 1);
+* the *solid* set: the ship's mask, the level's palette, a byte per tile naming its
+  solidity mask, and the masks (5.6 KB for level 1).
 
-A block's contents depend only on the slot it is read through, not on where it is kept.
-A third set, when it is needed (level 4's solidity masks will not fit beside the main
-frames), is another block and another number for `plat_tables()`; there are no more free
-addresses ending in $A000 below 512 KB without moving sprite data, so that will want
-either the sprites moved or a post-link step that moves the block.
+The main set is in the window unless the core has asked for another: the paths set
+while it scans the waves or steps an object along its path, the solid set while it
+tests the ship against the scenery (`plat_tables()`; on the F256 that is one store to
+the MMU). The core takes what it needs of a wave by value before it switches back, and
+the level's struct itself is copied into the program when a level is loaded, so it never
+holds a pointer into a set that is out of reach. `make test` checks exactly that: it
+keeps each set in memory of its own and makes the ones not asked for unreadable, so a
+wrong read stops the test with a memory fault (and all are read-only, so a write would
+too). Moving the level's tables out of the program this way found one such read, in the
+routine that starts a wave.
+
+None of the tables is in the program any more (level 1's were 4.5 KB of it; 9 KB of the
+40 are free now). Each level's tables are compiled on their own (`src/f256k_level.c`, once per
+level) for the address they are read at: the main set for $A000, with the level's
+struct and the main program's frames at fixed places so that the program can find them,
+and the paths set for $1A000, an address of its own that reads the same through the
+window because oscar64 keeps the low 16 bits of an address for pointers.
+`tools/make_sd.py` takes these pieces out of the PGZ the compiler makes and gives them
+the addresses of the blocks they are kept in. The solid set is plain bytes at fixed
+places and needs no compiler. The generated headers carry the section pragmas
+(`#ifdef X2_BANKED_TABLES`), so the host build and a later Bevy build see plain arrays.
+
+The F256's program loader loses the part of a segment that starts below $8000 and runs
+past it (the machine resets instead of starting). The program no longer reaches $8000;
+`tools/pgz_split.py` still cuts such a segment in two if it ever does, and `make f256k`
+runs it.
+
+### Loading from the SD card
+
+The card holds the program and seven files beside it (`make f256k` puts them all in
+`build/sd/`; copy its contents to the card and start `/- xenon2.pgz`):
+
+| File | Size | Holds | Read |
+| --- | --- | --- | --- |
+| `xenon2.pgz` | 34 KB | the program and the front end's code | by the machine's loader |
+| `x2front.bin` | 35 KB | big font, small font, logo | when the program starts |
+| `x2game.bin` | 55 KB | the sprites every level uses | with the first level of the first game |
+| `x2lev1.bin` ... `x2lev5.bin` | 88-153 KB | a level's tiles, map, sprites and its three blocks of tables | when a level is entered that is not the one in memory |
+
+A file is a list of pieces of memory (`tools/x2/pack.py`): four bytes `X2P1`, then for
+each piece its address and length (three bytes each) and its bytes, then six zero bytes.
+The program reads it through the kernel 255 bytes at a time and copies each lot to its
+place through the window of slot 5 (`load_pack()` in `src/f256k_main.c`). A file that
+cannot be read stops the game with its name on the screen. Only the sprite cells of
+frames the tables name are in the files: 55 KB of the main program's 134, and for
+levels 2-5, whose own creatures are not ported yet, 12-29 KB each of 42-120.
+
+One memory map serves every level (`tools/x2/layout.py`; the tools refuse data that does
+not fit its place). Everything is below 512 KB, so the Jr and the K need nothing more:
+
+| Address | Holds | Room | Most used |
+| --- | --- | --- | --- |
+| `$0A000` | the front end's code (RAM block 5) | 8 KB | 7.0 KB |
+| `$10000` | tiles: two Vicky tile sets | 90 KB | 90 KB (level 4) |
+| `$26000` | the map on show; at `$29000` the end creature's small map | 14.5 KB | all |
+| `$2A000` | the level's sprites | 123 KB | 39 KB now, 120 KB when all of level 4's are in use |
+| `$48000` | the sprites every level uses | 57 KB | 55 KB |
+| `$56000` | tables: main, paths, solid | 3 x 8 KB | 7.0, 8.0, 5.6 KB |
+| `$5C000` | the map as it was loaded | 16 KB | 12 KB |
+| `$60000` | the front end's picture | 77 KB | all |
+| `$72C00` | big font, small font, logo | 36 KB | all |
+| `$7B700` | the front end's work space | 18 KB | all |
+
+Play changes the map (growths are shot away, holes open), so the map on show is a copy:
+entering a level always starts from the map as loaded, as the original starts from a
+clean copy of its level module. A new game on a level that is still in memory therefore
+loads nothing and shows no "LOADING" line, as in the original.
+
+What is in memory at each stage:
+
+* **Intro** (not ported yet): only the program is needed, so its logos and title
+  picture can have `$10000`-`$5BFFF`, 304 KB, to themselves.
+* **Title, select, credits**: `x2front.bin`. It stays for good - "GET READY", the high
+  scores and "GAME OVER" need it in the middle of a level.
+* **A level**: `x2game.bin` (once) and that level's file, which replaces the level
+  before it. Loading shows "LOADING LEVEL n" and then "GET READY PLAYER 1", as the
+  original does (`$7E58`).
+* **The shop** (not ported yet): the level has to stay, so its pictures have to share
+  the 4 KB left beside the map copy and whatever of the level sprites' room the level
+  does not use, or take the front end's work space; to be settled when it is decoded.
+
+After a finished level the next one is entered with score, lives, cash and weapons
+kept; after level 5 the player gets a credit and level 1 comes again (the original's
+second, harder round is not ported). Levels 2-5 have no end creature in the port yet:
+they are finished when the scroll reaches the top of the map.
+
+Checked in Foenijs with the files saved to its SD card image. On the K2 model: the
+program starts, reads `x2front.bin` and shows the title; a game reads `x2game.bin` and
+`x2lev1.bin`; forcing each level to be finished in turn loaded levels 2, 3, 4, 5 and 1
+again, and after the loads of levels 3, 4, 5 and 1 every piece of the files in memory
+matched its file byte for byte (a checksum of each piece against the emulator's RAM).
+On the Jr model: the same start, level 1 loaded with every piece matching, and play. Reading takes 2 to
+3.3 seconds a level there (about 46 KB a second; the real card's speed is not known).
+After a game over a new game on level 1 loaded nothing and its map was the clean copy
+again. Asking for a level that has no file gave the message. Not played through: the
+levels were entered by setting the game's "level finished" state, not by flying them.
 
 ### The front end on the F256
 
@@ -111,11 +196,11 @@ REVERSE_ENGINEERING.md). The title's credits end with two pairs of the port's ow
   rest of the 7.0 KB is in the block. Anything initialised in `front.c` lives there too,
   so it must only be read inside `FRONT()`.
 * **The picture.** A 320 x 240 bitmap (Vicky bitmap 0 on the third layer, colour table
-  2) at `$36000`, shown instead of the tile maps, sprites and text by switching the
+  2) at `$60000`, shown instead of the tile maps, sprites and text by switching the
   master control register; the original's 200 lines sit in the middle of it. Fonts and
-  logo are loaded one byte a pixel at `$6CC00` (35 KB together); work space is at
-  `$75700` (a line of text at full size) and `$24000` (the rows of a picture on their
-  way to the screen).
+  logo are read from `x2front.bin`, one byte a pixel, to `$72C00` (35 KB together); work
+  space is at `$7B700` (a line of text at full size) and `$7D300` (the rows of a picture
+  on their way to the screen).
 * **Drawing** is all rectangle copies and fills by Vicky's DMA (`plat_pic_copy`,
   `plat_pic_fill`), which works anywhere in RAM without mapping anything. The original
   clears the screen and draws everything again each frame; here nothing is cleared, and
@@ -134,10 +219,7 @@ REVERSE_ENGINEERING.md). The title's credits end with two pairs of the port's ow
   out, the original draws it twice (full size and at 15 sixteenths on top); the port
   draws it once.
 * **Not there yet**: two-player play (the menu line can be chosen; the game is for
-  one), music (the choice is kept), the extra credit for a finished level, and the
-  intro program's logos and title picture, which need the SD card loading that the
-  next level needs too. The bitmap sits where only level 1 leaves room; with levels
-  loaded from the SD card the front end's memory has to be planned again.
+  one), music (the choice is kept), and the intro program's logos and title picture.
 * **Not tried on hardware**: DMA while the display is on (f256lib waits for the
   vertical blank before each DMA; this code does not, and the emulator would not show
   the difference), and DMA to addresses above 256 KB.
@@ -208,20 +290,13 @@ the F256 reference manual) and what was tried:
   begins `$F2 $56` and runs it as a program. Nothing the game keeps there may start with
   those two bytes.
 
-What that gives the port:
+What that gave the port ("Loading from the SD card" above is what was built):
 
-* One level per PGZ becomes the program plus one set of files per level on the card
-  (tiles, map, level sprites, the level's table blocks), read into place when a level
-  starts. This is the way to the next level, and it takes the 268 KB of video data out
-  of the PGZ.
+* The program plus one file per level on the card, read into place when a level starts.
 * The table blocks are read-only and are reached through an MMU slot, and their
-  contents do not depend on which block they are in. With a cartridge they can live in
-  `$80`-`$9F`: there is room for every level's tables at once and for the third set
-  level 4 needs, without moving sprite data. Only the block numbers given to
-  `plat_tables()` change, and the program has to read the blocks in from the card
-  (whether `pexec` will load a PGZ segment there has not been checked).
-* The game should use a cartridge when it finds one and not need it: level 1 fits
-  without.
+  contents do not depend on which block they are in. With a cartridge they could live in
+  `$80`-`$9F`; only the block numbers given to `plat_tables()` would change. Nothing
+  needs that now: every level fits the 512 KB.
 
 Emulators:
 
@@ -256,8 +331,9 @@ Things in the toolchain that did not work and are avoided:
 
 Whether the first two also fail on the real machine is not known yet.
 
-To run a build in Foenijs: drop `build/xenon2.pgz` on "Drop here to save and run" (it
-needs an SD card image inserted from the Card Library first).
+To run a build in Foenijs: drop all eight files of `build/sd/` together on "Drop here to
+save and run" (it needs an SD card image inserted from the Card Library first); it saves
+them to the card image and starts `xenon2.pgz`.
 
 ## Fit with the F256K hardware
 
@@ -316,9 +392,13 @@ read the same data files and follow the same core as its reference.
    starts again with score, lives, cash and weapons kept, because only one level is in
    the build. The front end: title sequence with the logo, credits and high scores,
    select menu, loading and get-ready messages, name entry, continue, game over.
-2. Still to do for level 1: the shop, loading the next level, the in-game star field,
-   sound; the intro program's logos and title picture; two players.
+   Loading from the SD card: the program alone is started, and it reads the front
+   end, the common sprites and each level as it needs them; a finished level leads to
+   the next.
+2. Still to do for level 1: the shop, the in-game star field, sound; the intro
+   program's logos and title picture; two players.
 3. Run it on the real F256K and fix what the hardware shows.
-4. Levels 2-5 as separate builds or loaded from the SD card.
+4. Levels 2-5: their own creatures and end creatures (their maps, waves and paths load
+   and play now).
 5. Bevy front end on the same data.
 6. Music (needs the YM driver decoded or run under emulation).

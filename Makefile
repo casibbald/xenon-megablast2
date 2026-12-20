@@ -6,6 +6,9 @@ HOSTCC  ?= cc
 OSCAR64 ?= third_party/oscar64/bin/oscar64
 F256LIB ?= third_party/f256lib-oscar64/f256lib
 PGZ     := build/xenon2.pgz
+LEVELS  := 1 2 3 4 5
+TABLES  := $(foreach n,$(LEVELS),build/level$(n).raw.pgz)
+SD      := build/sd
 
 .PHONY: deps toolchain extract assets f256k probe upload check test
 deps:
@@ -20,12 +23,21 @@ extract:
 assets:
 	python3 tools/export_assets.py
 
-f256k: $(PGZ)
+# The program, each level's tables, and from them everything that goes on the SD card
+# ($(SD)/: copy its contents to the card and start "/- xenon2.pgz").
+f256k: $(SD)/xenon2.pgz
+$(SD)/xenon2.pgz: $(PGZ) $(TABLES) tools/make_sd.py tools/x2/pack.py tools/x2/layout.py
+	python3 tools/make_sd.py --build build --out $(SD)
+
 $(PGZ): src/f256k_main.c src/main.c src/game.c src/game.h src/front.c src/front_draw.c src/front.h src/platform.h src/x2_formats.h \
-        src/gen_level1.h src/gen_data1.h src/gen_common.h src/gen_title.h src/gen_title_f256.h
+        src/gen_layout.h src/gen_common.h src/gen_title.h
 	mkdir -p build
 	$(OSCAR64) -tm=f256k -n -i=$(F256LIB) -o=build/xenon2.raw.pgz $<
 	python3 tools/pgz_split.py build/xenon2.raw.pgz $@
+
+build/level%.raw.pgz: src/f256k_level.c src/x2_formats.h src/gen_layout.h src/gen_common.h src/gen_data%.h
+	mkdir -p build
+	$(OSCAR64) -tm=f256k -n -i=$(F256LIB) -dX2_LEVEL=$* -o=$@ $<
 
 # A small program that reports whether it can read the SD card and write to a RAM cartridge.
 probe: build/probe.pgz
@@ -34,6 +46,7 @@ build/probe.pgz: tests/f256k_probe.c
 	$(OSCAR64) -tm=f256k -n -i=$(F256LIB) -o=build/probe.raw.pgz $<
 	python3 tools/pgz_split.py build/probe.raw.pgz $@
 
+# Over the USB debug port; the files it loads have to be on the SD card already.
 upload: $(PGZ)
 	python3 third_party/FoenixMgr/FoenixMgr/fnxmgr.py --port $(PORT) --run-pgz $(PGZ)
 
