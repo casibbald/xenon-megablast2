@@ -122,7 +122,8 @@ def export(main_img, outdir, src):
     lines += _array("int8_t", "x2_front_seq_title", seq, 26)
     lines += _array("int8_t", "x2_front_seq_in", seq_in, 26) + _array("int8_t", "x2_front_seq_out", seq_out, 26)
     lines += _array("uint8_t", "x2_front_star_colours", list(d[STAR_COLOURS - gfx.MAIN_BASE:STAR_COLOURS - gfx.MAIN_BASE + 8]))
-    lines += ["/* red, green, blue of the 16 colours */"] + _array("uint8_t", "x2_front_palette", [c for rgb in pal for c in rgb], 12)
+    lines += ["/* red, green, blue of the 16 colours, 0..7 each */"]
+    lines += _array("uint8_t", "x2_front_palette", [(w >> sh) & 7 for w in struct.unpack_from(">16H", d, PALETTE - gfx.MAIN_BASE) for sh in (8, 4, 0)], 12)
     lines += ["", "#endif"]
     with open(os.path.join(src, "gen_title.h"), "w") as fh:
         fh.write("\n".join(lines) + "\n")

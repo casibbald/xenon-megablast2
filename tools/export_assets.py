@@ -12,7 +12,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from x2 import audio, enemies, export, gfx, layout, title  # noqa: E402
+from x2 import audio, enemies, export, gfx, intro, layout, title  # noqa: E402
 
 
 def main():
@@ -39,6 +39,8 @@ def main():
     launcher = export.launcher_frames(main_img, main_index)
     report = [dict(common_sprite_frames=len(frames), sprite_bytes=size, oversize_sprites=oversize),
               title.export(main_img, os.path.join(out, "title"), a.src)]
+    with open(os.path.join(a.dir, "bin", "intro_40000.bin"), "rb") as fh:
+        report.append(intro.export(fh.read(), os.path.join(out, "intro"), a.src))
     levels = []
     for n in range(1, 6):
         with open(os.path.join(a.dir, "bin", f"level{n}_4f000.bin"), "rb") as fh:

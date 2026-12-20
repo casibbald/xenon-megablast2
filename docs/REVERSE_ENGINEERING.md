@@ -88,6 +88,31 @@ Only about 2.7 KB is code; the rest is graphics and sample data.
   two-plane logos (Image Works `$43C8A` 64x133, Bitmap Brothers `$4347E` 80x103,
   Rhythm King `$42E2A` 80x81, Bomb the Bass `$42722` 96x75), 320x94 four-plane title at
   `$4804A`. Palette at `$40A5C`.
+* The sequence (`$411E8` on). A frame (`$40CCC`) clears the screen (`$40C7A`; once the
+  title picture is up, only below line 94), draws one thing zooming (`$40B1A`) at the
+  scale in `$40A44`, calls three hooks (`$40A46/4A/4E`) that draw what stands still,
+  and flips (`$40A7C`), waiting `$40A34` vertical blanks: 3, or 1 while text flies.
+  * Scale is in 32nds. A table of 33 longs at `$40BF6` has, for each scale, the rows
+    and columns to keep out of every 32 (bit 31 first). A thing's corner is given from
+    the middle of the screen and scaled too: x = 160 + (dx * s >> 5), y = 100 +
+    (dy * s >> 5). At scale 32 a logo is drawn from a four-plane copy instead.
+  * Text in (`$40DC6`): each character that is not a space is the zooming thing, on its
+    way from the middle to its place in the line at scales 4, 10, 16, 22, 28; a hook
+    (`$40EDC`) draws the characters before it. Text out (`$40E54`): from the last
+    character back, each at 32, 21, 10. Text is ORed into the screen (`$40DA8`), after
+    the zooming character, so where the two meet both show.
+  * Logo in (`$40CFC`) at scales 1 to 32, hold (`$40CE8`) 31 frames, out (`$40D34`) 32
+    to 1.
+  * Order: "IMAGEWORKS" at line 0, "PRESENTS" at line 184, the Image Works logo in,
+    held, out, the lines out from the lower one; then "A BITMAP BROTHERS", "GAME" and
+    the Bitmap Brothers logo the same way, with a copyright sign at (112, 139) while it
+    is held. Then the palette goes to black, the screen is cleared, the palette comes
+    up again in 7 steps (`$41016`) and goes to white and back in 14 frames of one
+    blank each with the title picture drawn in the middle of them (`$4106E`). Rhythm
+    King zooms in to the lower right and stays, with a copyright sign at (224, 172)
+    and a sound-recording sign at (224, 188) - whose last four rows fall off the
+    screen - and Bomb the Bass zooms in to the lower left. There it waits for the
+    game to be loaded, then both zoom out.
 * After "INSERT OTHER DISK" it re-reads sector 0 until it finds `X2B `, runs the running
   XOR (seed `$2A`) **twice** over `$400-$40000`, sets `$24 ^= $415B4` -> `$400`,
   turns tracing on and executes `JMP $800`: the trace exception lands on `$400`.

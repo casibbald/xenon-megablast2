@@ -127,6 +127,7 @@ void plat_pic_poke(uint32_t at, uint8_t value)
 }
 
 void plat_front_show(uint8_t on) { shown = on; }
+void plat_front_colours(const uint8_t *rgb, uint8_t lift) { if (memcmp(rgb, x2_front_palette, sizeof x2_front_palette) || lift) fail("colours that are not the front end's"); }
 uint8_t plat_read_pad(void) { return script ? script(frames - script_start) : 0; }
 
 void test_fd(uint8_t what, uint8_t n, const char *text, int16_t x, int16_t y)

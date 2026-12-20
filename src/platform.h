@@ -16,6 +16,10 @@
 #define X2_FRAMES_PER_TICK  4     /* original: 3 VBLs at 50 Hz ($410); 4 at 60 Hz gives 15 ticks a second */
 
 void    plat_init(void);
+#define X2_LOAD_INTRO  0
+#define X2_LOAD_FRONT  1
+void    plat_load(uint8_t what);                 /* what the intro (intro.h) or the front end (front.h) draws from,
+                                                  * before the first call into it */
 void    plat_load_level(uint8_t level);          /* tiles, palette, sprites and tables of that level; a level
                                                   * that is not in memory is fetched (the F256 reads it from the SD card) */
 void    plat_wait_frames(uint8_t frames);        /* block until that many display frames after the last call
@@ -44,17 +48,20 @@ void    plat_hide_sprite(uint8_t slot);
 #define X2_TABLES_PATHS  1
 #define X2_TABLES_FRONT  2     /* the front end (front.h): main.c asks for it around every call into it */
 #define X2_TABLES_SOLID  3
+#define X2_TABLES_INTRO  4     /* the intro (intro.h), likewise */
 void    plat_tables(uint8_t set);
 #ifdef X2_TEST_TABLES             /* host test: reached through a pointer, so the test can fence the set off */
 extern const struct x2_frame *x2_test_main_frames;
 #endif
 
-/* The front end (front.h) shows a picture of its own in place of the game's display:
+/* The intro and the front end (pic.h) show a picture of their own in place of the game's display:
  * 320 x 200 pixels of one byte each, 0 = empty, 1..15 = colours of x2_front_palette
  * (gen_title.h).  It is drawn by copying rectangles about in "picture memory", which
  * holds the picture, the fonts and logo it is made from and some work space; the
  * addresses are the machine's (X2_FRONT_*_ADDR, front_draw.c). */
-void    plat_front_show(uint8_t on);             /* 1: the front end's picture, emptied; 0: the game's display */
+void    plat_front_show(uint8_t on);             /* 1: the picture, emptied, with the front end's colours; 0: the game's display */
+void    plat_front_colours(const uint8_t *rgb, uint8_t lift);   /* 16 colours, red, green, blue of 0..7 each,
+                                                  * every one `lift` steps nearer white */
 void    plat_pic_copy(uint32_t from, uint32_t to, uint16_t width, uint16_t height, uint16_t from_stride, uint16_t to_stride);
 void    plat_pic_fill(uint32_t to, uint16_t width, uint16_t height, uint16_t stride);   /* with 0 */
 uint8_t plat_pic_peek(uint32_t at);

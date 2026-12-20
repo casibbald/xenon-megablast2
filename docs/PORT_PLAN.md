@@ -111,13 +111,14 @@ runs it.
 
 ### Loading from the SD card
 
-The card holds the program and seven files beside it (`make f256k` puts them all in
+The card holds the program and eight files beside it (`make f256k` puts them all in
 `build/sd/`; copy its contents to the card and start `/- xenon2.pgz`):
 
 | File | Size | Holds | Read |
 | --- | --- | --- | --- |
 | `xenon2.pgz` | 34 KB | the program and the front end's code | by the machine's loader |
-| `x2front.bin` | 35 KB | big font, small font, logo | when the program starts |
+| `x2intro.bin` | 102 KB | the intro's code, font, four logos (each twice) and title picture | when the program starts |
+| `x2front.bin` | 35 KB | big font, small font, logo | after the intro |
 | `x2game.bin` | 55 KB | the sprites every level uses | with the first level of the first game |
 | `x2lev1.bin` ... `x2lev5.bin` | 88-153 KB | a level's tiles, map, sprites and its three blocks of tables | when a level is entered that is not the one in memory |
 
@@ -134,8 +135,8 @@ not fit its place). Everything is below 512 KB, so the Jr and the K need nothing
 
 | Address | Holds | Room | Most used |
 | --- | --- | --- | --- |
-| `$0A000` | the front end's code (RAM block 5) | 8 KB | 7.0 KB |
-| `$10000` | tiles: two Vicky tile sets | 90 KB | 90 KB (level 4) |
+| `$0A000` | the front end's code (RAM block 5) | 8 KB | 5.4 KB |
+| `$10000` | tiles: two Vicky tile sets; before the first level, the intro (font `$10000`, logos `$11C00` and `$1C000`, code `$1A000`, picture `$24000`) | 90 KB | 90 KB (level 4) |
 | `$26000` | the map on show; at `$29000` the end creature's small map | 14.5 KB | all |
 | `$2A000` | the level's sprites | 123 KB | 39 KB now, 120 KB when all of level 4's are in use |
 | `$48000` | the sprites every level uses | 57 KB | 55 KB |
@@ -152,9 +153,10 @@ loads nothing and shows no "LOADING" line, as in the original.
 
 What is in memory at each stage:
 
-* **Intro** (not ported yet): only the program is needed, so its logos and title
-  picture can have `$10000`-`$5BFFF`, 304 KB, to themselves.
-* **Title, select, credits**: `x2front.bin`. It stays for good - "GET READY", the high
+* **Intro**: `x2intro.bin`, in the room the first level's tiles will take. Its code is
+  a block of its own at `$1A000` (3.6 KB), mapped in at `$A000` while it runs; it draws
+  into the front end's picture and uses the front end's work space.
+* **Title, select, credits**: `x2front.bin`, read when the intro is over. It stays for good - "GET READY", the high
   scores and "GAME OVER" need it in the middle of a level.
 * **A level**: `x2game.bin` (once) and that level's file, which replaces the level
   before it. Loading shows "LOADING LEVEL n" and then "GET READY PLAYER 1", as the
@@ -219,7 +221,7 @@ REVERSE_ENGINEERING.md). The title's credits end with two pairs of the port's ow
   out, the original draws it twice (full size and at 15 sixteenths on top); the port
   draws it once.
 * **Not there yet**: two-player play (the menu line can be chosen; the game is for
-  one), music (the choice is kept), and the intro program's logos and title picture.
+  one) and music (the choice is kept).
 * **Not tried on hardware**: DMA while the display is on (f256lib waits for the
   vertical blank before each DMA; this code does not, and the emulator would not show
   the difference), and DMA to addresses above 256 KB.
@@ -380,6 +382,42 @@ plan is to decode those tables into neutral files once, write the behaviour as a
 portable C core (`src/`), build that core natively for tests, and have the Bevy version
 read the same data files and follow the same core as its reference.
 
+### The intro on the F256
+
+`src/intro.c` is the intro program's sequence (reverse-engineering notes, section 4) on
+the same picture and the same scaling code as the front end (`src/pic.c`, taken out of
+the front end for this: kept rows to the work space, kept columns from there, each run
+of neighbours one DMA copy).
+
+* The original clears and redraws everything for every frame. Here the zooming logo or
+  character, each line of text, the logo that stays and the two signs are elements
+  that are drawn again when they change; what an element no longer covers is emptied.
+* Text is ORed over the flying character in the original. That matters for the last
+  step of a character arriving in the right half of the screen, which reaches back
+  over the one before it: there the port puts the line's pixels back a pixel at a
+  time (at most 2 x 14 x 4 of them).
+* Logo frames last four display frames (the original's three at 50 Hz), text frames
+  one. Measured in Foenijs: 66 ms a logo frame, 16.6 ms a text frame.
+* Fire ends the intro at once. The last screen stays 100 frames, where the original
+  waits for the game to be loaded, and "INSERT OTHER DISK" is left out. No music yet.
+* `tests/intro_test.c` draws every frame the original's way and in its order - zooming
+  thing pixel by pixel through the 32-bit masks, then the text ORed in - and compares
+  it with the port's picture (835 frames), and counts the frames at each scale against
+  the original's loops. Leaving out the OR, reversing the masks, rounding the corner
+  towards zero or starting the text scales at 6 each fail it.
+* **oscar64 and code above 64 KB**: the intro's section is `packed`. Otherwise the
+  linker, for an object it wants to keep from crossing a page, rounds the address up
+  with `& 0xff00` and so drops everything above 64 KB: the object gets an address
+  outside its region and is left out of the program, without a message.
+  `tools/make_sd.py` reads the linker's map and refuses a build in which an object of
+  the intro is outside its block. The intro's code is taken out of the PGZ
+  (`tools/pgz_split.py`) and put in `x2intro.bin`, so the machine's loader is never
+  asked to load above 64 KB.
+* Checked in Foenijs on the K2 and Jr models from the SD image: both credits, the flash
+  with the title picture, the two logos with their signs, then the title sequence;
+  fire in the middle of the first credit went straight to the title; a game started
+  from there loaded level 1 over the intro and played.
+
 ## Order of work
 
 1. Done: attack-wave, animation and flight-path tables; player, shots, wave enemies,
@@ -394,11 +432,11 @@ read the same data files and follow the same core as its reference.
    creature for a tick as a shape in one colour, which is how ordinary enemies still
    show a hit. The front end: title sequence with the logo, credits and high scores,
    select menu, loading and get-ready messages, name entry, continue, game over.
-   Loading from the SD card: the program alone is started, and it reads the front
-   end, the common sprites and each level as it needs them; a finished level leads to
-   the next.
-2. Still to do for level 1: the shop, the in-game star field, sound; the intro
-   program's logos and title picture; two players.
+   Loading from the SD card: the program alone is started, and it reads the intro, the
+   front end, the common sprites and each level as it needs them; a finished level
+   leads to the next. The intro program's sequence: both credits, the title picture,
+   the two music logos.
+2. Still to do for level 1: the shop, the in-game star field, sound; two players.
 3. Run it on the real F256K and fix what the hardware shows.
 4. Levels 2-5: their own creatures and end creatures (their maps, waves and paths load
    and play now).

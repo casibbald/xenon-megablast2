@@ -1,6 +1,7 @@
 /* Xenon 2 port - main loop shared by every target. */
 #include "front.h"
 #include "game.h"
+#include "intro.h"
 #include "platform.h"
 #include "x2_formats.h"
 
@@ -106,6 +107,11 @@ int main(int argc, char *argv[])
 	(void)argc;
 	(void)argv;
 	plat_init();
+	plat_load(X2_LOAD_INTRO);
+	plat_tables(X2_TABLES_INTRO);
+	intro_run();
+	plat_tables(X2_TABLES_MAIN);
+	plat_load(X2_LOAD_FRONT);
 	for (;;)                                     /* $798A */
 	{
 		FRONT(front_title(); front_select());

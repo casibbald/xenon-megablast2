@@ -66,6 +66,37 @@ def _fit(name, data, room):
     return data
 
 
+def stage_code(pgz, addr, name, linker_map=None, section=None):
+    """The code oscar64 compiled for a stage's block, out of the program's PGZ.
+
+    `linker_map` is oscar64's .map of the program: every object of `section` has to be
+    in the block (see the note on the section in src/f256k_main.c)."""
+    found = [(a, d) for a, d in pgz_segments(pgz) if addr <= a < addr + L.BLOCK]
+    if not found:
+        raise ValueError(f"the program has no {name} code at 0x{addr:x}")
+    for line in (linker_map or "").splitlines():
+        if line.rstrip().endswith(":" + section) and " - " in line:
+            at = int(line.split(" - ")[0], 16)
+            if not addr <= at < addr + L.BLOCK:
+                raise ValueError(f"{name}: the linker put {line.split(':')[1].split(',')[0].strip()} at 0x{at:x}, outside its block")
+    for a, d in found:
+        if a + len(d) > addr + L.BLOCK:
+            raise ValueError(f"the {name} code runs out of its block")
+    return found
+
+
+def intro(assets, pgz, linker_map=None):
+    t = os.path.join(assets, "intro")
+    small = b"".join(_read(t, f"logo{i}_small.bin") for i in range(len(L.INTRO_LOGO_SIZES)))
+    full = b"".join(_read(t, f"logo{i}_full.bin") for i in range(len(L.INTRO_LOGO_SIZES)))
+    if len(small) != sum(w * h for w, h in L.INTRO_LOGO_SIZES) or len(full) != len(small):
+        raise ValueError("the intro's logos are not the sizes the layout expects")
+    return pack([(L.INTRO_FONT_ADDR, _fit("intro font", _read(t, "font.bin"), L.INTRO_SMALL_ADDR - L.INTRO_FONT_ADDR)),
+                 (L.INTRO_SMALL_ADDR, small), (L.INTRO_FULL_ADDR, full),
+                 (L.INTRO_PICTURE_ADDR, _fit("intro picture", _read(t, "picture.bin"), 320 * 94))]
+                + stage_code(pgz, L.INTRO_CODE_ADDR, "intro", linker_map, "x2intro"))
+
+
 def front(assets):
     t = os.path.join(assets, "title")
     font, small, logo = _read(t, "font.bin"), _read(t, "small.bin"), _read(t, "logo.bin")

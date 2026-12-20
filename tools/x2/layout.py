@@ -8,6 +8,7 @@ The program itself is the low 64 KB: $0280-$9FFF in MMU slots 0-4, with slot 5
 end's code in RAM block 5.
 
     $10000  tiles of the level           11 blocks   (two Vicky tile sets: $10000, $20000)
+            (before the first level: the intro's pictures, and at $1A000 its code)
     $26000  the level's map, and at $29000 the small second map of the end creature
     $2A000  the level's sprites          15 blocks
     $48000  the sprites every level uses  7 blocks
@@ -32,6 +33,17 @@ FRONT_FONT_ADDR, FRONT_SMALL_ADDR, FRONT_LOGO_ADDR = 0x72C00, 0x76500, 0x78B00
 FRONT_STRIP_ADDR, FRONT_TEMP_ADDR = 0x7B700, 0x7D300
 FRONT_CODE_ADDR = 0xA000                    # RAM block 5
 
+# The intro runs before anything else is loaded, so it has the levels' memory to itself:
+# its code is a block of the program that reads through slot 5 like the tables (it is
+# overwritten by the first level's tiles, by which time it is never wanted again), and
+# its pictures are either side of that.
+INTRO_FONT_ADDR = 0x10000                   # 28 glyphs of 16 x 16
+INTRO_SMALL_ADDR = 0x11C00                  # the four logos as they are scaled, one after another
+INTRO_CODE_ADDR = 0x1A000
+INTRO_FULL_ADDR = 0x1C000                   # the four logos at full size
+INTRO_PICTURE_ADDR = 0x24000                # 320 x 94
+INTRO_LOGO_SIZES = ((64, 133), (80, 103), (80, 81), (96, 75))
+
 TABLES_SLOT = 5
 SLOT_ADDR = TABLES_SLOT * BLOCK             # $A000: where a table block is read
 
@@ -50,6 +62,7 @@ SOLID_INDEX, SOLID_INDEX_SIZE = SLOT_ADDR + 0x100, 0x200    # a byte per tile: w
 SOLID_MASKS = SLOT_ADDR + 0x300             # 32 bytes each
 
 # Files on the SD card, beside xenon2.pgz.
+FILE_INTRO = "x2intro.bin"                  # the intro's font, logos and title picture
 FILE_FRONT = "x2front.bin"                  # fonts and logo of the front end
 FILE_GAME = "x2game.bin"                    # the sprites every level uses
 FILE_LEVEL = "x2lev%d.bin"                  # tiles, map, sprites and tables of a level
@@ -72,6 +85,11 @@ def check():
     a, n, name = spans[-1]
     if a + n > RAM_END:
         raise ValueError(f"layout: {name} ends beyond 512 KB")
+    logos = sum(w * h for w, h in INTRO_LOGO_SIZES)
+    if (INTRO_FONT_ADDR + 28 * 256 > INTRO_SMALL_ADDR or INTRO_SMALL_ADDR + logos > INTRO_CODE_ADDR
+            or INTRO_CODE_ADDR + BLOCK > INTRO_FULL_ADDR or INTRO_FULL_ADDR + logos > INTRO_PICTURE_ADDR
+            or INTRO_PICTURE_ADDR + 320 * 94 > TABLES_MAIN_ADDR or INTRO_CODE_ADDR % 0x10000 != SLOT_ADDR):
+        raise ValueError("layout: the intro's pieces do not fit")
     for addr in (TABLES_MAIN_ADDR, TABLES_PATHS_ADDR, TABLES_SOLID_ADDR):
         if addr % BLOCK:
             raise ValueError("layout: a table block is not on a block boundary")
@@ -101,13 +119,18 @@ def write_header(path):
         "/* the solid block: plain bytes */",
         d("X2_SOLID_SHIP_MASK", f"0x{SOLID_SHIP_MASK:x}"), d("X2_SOLID_PALETTE", f"0x{SOLID_PALETTE:x}", "17 x blue, green, red, alpha"),
         d("X2_SOLID_INDEX", f"0x{SOLID_INDEX:x}", "a byte per tile"), d("X2_SOLID_MASKS", f"0x{SOLID_MASKS:x}", "32 bytes each"), "",
+        "/* the intro: its pictures are where a level's will be, its code is a block of the program */",
+        d("X2_INTRO_FONT_ADDR", a(INTRO_FONT_ADDR)), d("X2_INTRO_SMALL_ADDR", a(INTRO_SMALL_ADDR), "the logos as they are scaled"),
+        d("X2_INTRO_FULL_ADDR", a(INTRO_FULL_ADDR), "the logos at full size"), d("X2_INTRO_PICTURE_ADDR", a(INTRO_PICTURE_ADDR)),
+        d("X2_INTRO_CODE_ADDR", f"0x{INTRO_CODE_ADDR:x}"), d("X2_INTRO_CODE_END", f"0x{INTRO_CODE_ADDR + BLOCK:x}"),
+        d("X2_TABLES_INTRO_BLOCK", f"0x{INTRO_CODE_ADDR // BLOCK:x}"), "",
         "/* the front end */",
         d("X2_FRONT_BITMAP_ADDR", a(FRONT_BITMAP_ADDR), "320 x 240, one byte a pixel"),
         d("X2_FRONT_FONT_ADDR", a(FRONT_FONT_ADDR)), d("X2_FRONT_SMALL_ADDR", a(FRONT_SMALL_ADDR)), d("X2_FRONT_LOGO_ADDR", a(FRONT_LOGO_ADDR)),
         d("X2_FRONT_STRIP_ADDR", a(FRONT_STRIP_ADDR), "work space: a line of text at full size"),
         d("X2_FRONT_TEMP_ADDR", a(FRONT_TEMP_ADDR), "work space: the rows of a picture being scaled"), "",
         "/* files on the SD card, beside the program */",
-        d("X2_FILE_FRONT", f'"{FILE_FRONT}"'), d("X2_FILE_GAME", f'"{FILE_GAME}"'),
+        d("X2_FILE_INTRO", f'"{FILE_INTRO}"'), d("X2_FILE_FRONT", f'"{FILE_FRONT}"'), d("X2_FILE_GAME", f'"{FILE_GAME}"'),
         d("X2_FILE_LEVEL", f'"{FILE_LEVEL % 0}"', "the digit at X2_FILE_LEVEL_DIGIT is the level"),
         d("X2_FILE_LEVEL_DIGIT", FILE_LEVEL.index("%")),
         d("X2_PACK_MAGIC", '"' + PACK_MAGIC.decode() + '"'), "", "#endif"]

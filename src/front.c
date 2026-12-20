@@ -100,6 +100,7 @@ static void front_begin(void)
 	front_shown = 1;
 	fd_clear();
 	plat_front_show(1);
+	plat_front_colours(x2_front_palette, 0);
 	front_pad = plat_read_pad();         /* a button held since play is not a press */
 	front_fire = 0;
 }
