@@ -92,6 +92,7 @@ def main():
                 ents = [0x4F000 + o for o in range(0xC, 0x40, 4) if data[o:o + 2] == b"\x60\x00"]
                 ents += sorted(disasm.handler_seeds(data, 0x4F000, 0x4F000 + len(data)))
                 ents += sorted(disasm.jump_table_seeds(data, 0x4F000))
+                ents += sorted(disasm.wave_definition_seeds(data))
                 with open(f"{a.out}/lst/level{n}_4f000.lst", "w") as f:
                     f.write(disasm.listing(data, 0x4F000, ents))
         except ImportError:

@@ -52,8 +52,27 @@ def handler_seeds(mem, lo, hi):
     for o in range(0, len(mem) - 8, 2):
         if struct.unpack_from(">H", mem, o)[0] in HANDLER_STORES:
             imm, disp = struct.unpack_from(">IH", mem, o + 2)
-            if disp in (2, 6) and lo <= imm < hi and not imm & 1:
-                out.setdefault(imm, set()).add("update" if disp == 2 else "draw")
+            if disp in (2, 6, 0x0A) and lo <= imm < hi and not imm & 1:
+                out.setdefault(imm, set()).add({2: "update", 6: "draw", 0x0A: "hit"}[disp])
+    return out
+
+
+def wave_definition_seeds(level, base=0x4F000):
+    """Routines named by a level's wave definitions (update, draw, hit at +4, +8, +$C of
+    each 24-byte part), found through the stubs `lea <definition>,a2 / jmp $E72.w`."""
+    import struct
+
+    out = set()
+    for o in range(0, len(level) - 10, 2):
+        op, addr, jmp, target = struct.unpack_from(">HIHH", level, o)
+        if (op, jmp, target) != (0x45F9, 0x4EF8, 0x0E72) or not base <= addr < base + len(level) - 0x1A:
+            continue
+        d = addr - base
+        while d + 0x18 <= len(level):
+            out.update(v for v in struct.unpack_from(">3I", level, d + 4) if base <= v < base + len(level) and not v & 1)
+            d += 0x18
+            if struct.unpack_from(">H", level, d)[0] == 0:
+                break
     return out
 
 
