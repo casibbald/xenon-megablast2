@@ -148,6 +148,27 @@ struct x2_snake_def
 	uint16_t head_frames[8], body_frames[8];   /* by direction of travel */
 };
 
+/* Level 1's end creature ($508A8): a block of map tiles that moves over the scenery, an
+ * arm of sprites and a weak spot. */
+#define X2_BOSS_PICTURES  3
+#define X2_BOSS_ARM       8    /* parts of its arm ($505C0) */
+
+struct x2_boss_def
+{
+	uint16_t wake_scroll;    /* $505AA: it wakes when the scroll gets here */
+	uint16_t fight_scroll;   /* $506A4: and starts to fight here */
+	uint16_t show_scroll;    /* $5081A: its block is drawn below this */
+	uint8_t  energy;         /* level word $58 */
+	uint8_t  cols, rows;     /* of the block ($509EE) */
+	const uint16_t *tiles;   /* cols x rows tile ids, 0 = nothing */
+	uint16_t mouth[X2_BOSS_PICTURES][8];   /* two rows of four cells that animate ($50A42) */
+	uint8_t  mouth_cell[2];  /* where in the block each row of four goes */
+	uint16_t spot_frames[4]; /* the weak spot ($50866) */
+	uint16_t part_frame;     /* the arm's parts */
+	uint16_t head_frames[8]; /* its last part, by direction ($5058A) */
+	uint16_t bullet_frames[3];   /* what it fires, two ticks a frame ($4F4B0) */
+};
+
 struct x2_level_data
 {
 	const struct x2_frame *frames;   uint16_t n_frames;      /* frame ids continue after the main program's */
@@ -170,6 +191,7 @@ struct x2_level_data
 	uint16_t midway_y, midway_scroll, arena_top, arena_bottom;
 	uint16_t cash_mid, cash_end;                             /* least cash on entering the shop */
 	const struct x2_snake_def *snake;                        /* the arena's worms, 0 = none */
+	const struct x2_boss_def *boss;                          /* the end creature, 0 = not ported */
 };
 
 /* What a capsule can hold (the speed word of its wave entry; effects at $5040). */

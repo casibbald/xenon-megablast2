@@ -42,7 +42,8 @@ def main():
     for n in range(1, 6):
         with open(os.path.join(a.dir, "bin", f"level{n}_4f000.bin"), "rb") as fh:
             data = fh.read()
-        lv = export.export_level(data, os.path.join(out, f"level{n}"), n, enemies.fixed_tile_words(data, n))
+        lv = export.export_level(data, os.path.join(out, f"level{n}"), n, enemies.fixed_tile_words(data, n),
+                                 enemies.boss_tile_words(data, n) - enemies.map_tile_words(data, n))
         en = enemies.convert(main_img, data, export.frame_ids(main_index, lv["frame_index"]), n, lv.pop("tile_ids"))
         with open(os.path.join(out, f"level{n}", "waves.json"), "w") as fh:
             json.dump(en, fh)                    # frame ids here are positions in the sprite .json files

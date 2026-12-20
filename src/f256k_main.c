@@ -4,12 +4,18 @@
  * Runs in the Foenijs web emulator; not yet tried on real hardware. */
 #include "f256lib.h"
 
-/* oscar64's F256K target ends the program at $A000 by default.  The MicroKernel leaves
+/* Build with oscar64's default optimisation: with -O2 or -Os the status panel comes out
+ * wrong and the frame timer never returns (seen in Foenijs; not tracked down).
+ *
+ * oscar64's F256K target ends the program at $A000 by default.  The MicroKernel leaves
  * everything below $C000 to the program (f256lib maps RAM blocks 0-5 there and does its
  * far-memory swapping in slot 7), so the region is declared here up to $C000.  Nothing
  * uses the heap. */
 #pragma region(main, 0x0280, 0xc000, , , {code, data, bss, heap, stack})
 #pragma heapsize(0)
+#pragma stacksize(512)           /* oscar64's default is 4096.  It keeps locals and arguments off this stack
+                                  * (nothing here recurses or calls through pointers): 68 bytes were in use
+                                  * after a whole level in the emulator. */
 
 #include "platform.h"
 #include "x2_formats.h"
@@ -39,7 +45,17 @@ static byte joy_pad;
 
 static int16_t  shown_energy;
 static uint32_t shown_score, shown_cash;
-static byte     shown_lives;
+static byte     shown_lives, shown_done;
+
+/* The end creature's block is a second tile map, in front of the level's, that is moved
+ * by its scroll registers.  The block sits at a fixed place in that map with empty cells
+ * all round, enough for it to be anywhere from just above the screen to the panel. */
+#define X2_BLOCK_COLS  22
+#define X2_BLOCK_ROWS  28
+#define X2_BLOCK_COL   7         /* with no scroll its left edge is at x = 112 */
+#define X2_BLOCK_ROW   8
+
+static byte block_cols, block_shown;
 
 static void show_number(byte col, uint32_t value)
 {
@@ -73,10 +89,10 @@ static void status_init(void)
 	textDrawStringAt(50, X2_PANEL_ROW + 3, "LIVES", X2_PANEL_INK, X2_PANEL_BACK);
 	shown_energy = -1;
 	shown_score = shown_cash = 0xfffffffful;
-	shown_lives = 0xff;
+	shown_lives = shown_done = 0xff;
 }
 
-void plat_show_status(int16_t energy, uint32_t score, uint8_t lives, uint32_t cash)
+void plat_show_status(int16_t energy, uint32_t score, uint8_t lives, uint32_t cash, uint8_t done)
 {
 	byte i;
 
@@ -97,11 +113,13 @@ void plat_show_status(int16_t energy, uint32_t score, uint8_t lives, uint32_t ca
 		shown_cash = cash;
 		show_number(31, cash);
 	}
-	if (lives != shown_lives)
+	if (lives != shown_lives || done != shown_done)
 	{
 		shown_lives = lives;
+		shown_done = done;
 		textSetCharAndAttrAt(56, X2_PANEL_ROW + 3, (char)('0' + lives), (X2_PANEL_INK << 4) | X2_PANEL_BACK);
-		textDrawStringAt(62, X2_PANEL_ROW + 3, lives ? "         " : "GAME OVER", X2_PANEL_INK, X2_PANEL_BACK);
+		textDrawStringAt(62, X2_PANEL_ROW + 3, !lives ? "GAME OVER " : done ? "LEVEL DONE" : "          ", X2_PANEL_INK,
+		                 X2_PANEL_BACK);
 	}
 }
 
@@ -113,9 +131,24 @@ void plat_init(void)
 		graphicsDefineColor(X2_CLUT, i, x2_clut[i * 4 + 2], x2_clut[i * 4 + 1], x2_clut[i * 4]);
 	POKE(VKY_MSTR_CTRL_0, X2_VIDEO_MODE);
 	graphicsSetBackgroundRGB(0, 0, 0);
-	graphicsSetLayerTile(0, 0);
+	graphicsSetLayerTile(0, 1);              /* in front: the end creature's block */
+	graphicsSetLayerTile(1, 0);              /* behind it: the level */
 	spriteReset();
 	status_init();
+}
+
+static void load_block(const struct x2_boss_def *d)
+{
+	uint16_t i;
+
+	tileDefineTileMap(1, X2_BLOCK_MAP_ADDR, X2_TILE_SIZE, X2_BLOCK_COLS, X2_BLOCK_ROWS);
+	tileSetVisible(1, false);
+	block_shown = 0;
+	block_cols = d ? d->cols : 0;
+	for (i = 0; i < X2_BLOCK_COLS * X2_BLOCK_ROWS; i++)
+		FAR_POKEW(X2_BLOCK_MAP_ADDR + i * 2, 0);
+	for (i = 0; d && i < (uint16_t)d->cols * d->rows; i++)
+		plat_set_block_tile((uint8_t)i, d->tiles[i]);
 }
 
 void plat_load_level(uint8_t level)
@@ -127,6 +160,28 @@ void plat_load_level(uint8_t level)
 #endif
 	tileDefineTileMap(0, X2_MAP_ADDR, X2_TILE_SIZE, X2_MAP_COLUMNS, X2_MAP_ROWS);
 	tileSetVisible(0, true);
+	load_block(x2_level1_data.boss);
+}
+
+void plat_set_block_tile(uint8_t cell, uint16_t tile)
+{
+	FAR_POKEW(X2_BLOCK_MAP_ADDR + (uint16_t)(((X2_BLOCK_ROW + cell / block_cols) * X2_BLOCK_COLS + X2_BLOCK_COL
+	                                          + cell % block_cols) * 2), tile);
+}
+
+void plat_place_block(uint8_t shown, int16_t x, int16_t y)
+{
+	int16_t sx = X2_BLOCK_COL * 16 - x, sy = X2_BLOCK_ROW * 16 - y;
+
+	if (sx < 0 || sy < 0 || sy > X2_BLOCK_ROWS * 16 - 240 || !block_cols)
+		shown = 0;
+	if (shown)
+		tileSetScroll(1, (byte)(sx & 15), (uint16_t)sx >> 4, (byte)(sy & 15), (uint16_t)sy >> 4);
+	if (shown != block_shown)
+	{
+		block_shown = shown;
+		tileSetVisible(1, shown);
+	}
 }
 
 static byte key_bit(char c)

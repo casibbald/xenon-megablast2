@@ -63,17 +63,22 @@ The joystick is untested, and it has not run on real hardware.
 Memory: no compiler change was needed to get past oscar64's default program region
 ($0280-$9FFF). The MicroKernel leaves everything below $C000 to the program, so
 `src/f256k_main.c` declares the region itself (`#pragma region(main, 0x0280, 0xc000,
-...)`) and switches the unused heap off. That gives 47 KB; about 7 KB is free now. The
-frame tables only list the sprite frames the game data names, and the tile solidity
-masks are stored once each with a one-byte index per tile. Level 1 has 259 tiles (82
-are only used by the animated growths), so it uses the second tile set.
+...)`) and switches the unused heap off. That gives 47 KB. With the whole of level 1 in,
+under 700 bytes are free: the next piece (the shop) will not fit until something moves
+out - see below. The frame tables only list the sprite frames the game data names, and
+the tile solidity masks are stored once each with a one-byte index per tile (tiles that
+are only ever drawn over the map, the end creature's, share the empty mask). Level 1
+has 320 tiles, so it uses the second tile set. The stack is 512 bytes: oscar64 keeps
+locals and arguments in fixed places when nothing recurses or calls through pointers,
+and 68 bytes were in use after a whole level.
 
 One thing does need a step after the compiler: the F256's program loader loses the part
 of a segment that starts below $8000 and runs past it (the machine resets instead of
 starting). `tools/pgz_split.py` cuts such a segment in two; `make f256k` runs it.
 
-If the program outgrows $C000, the next step is to keep the read-only tables in high
-memory and map them into a slot with the MMU. oscar64's PGZ writer leaves out regions
+The program is now at that limit. The next step is to keep the read-only tables in high
+memory (the flight paths are 6.9 KB, the solidity masks 4.9 KB) and map them into a
+slot with the MMU. oscar64's PGZ writer leaves out regions
 that have a bank number, so that would need either a small change there or another
 post-link step.
 
@@ -89,6 +94,10 @@ Things in the toolchain that did not work and are avoided:
 * oscar64 and `(int16_t)((uint32_t)v >> 16)`: the result was treated as never negative
   and compared as unsigned (found because every wall slider still above the screen was
   dropped as "far below it"). `whole()` in `src/game.c` uses a signed shift instead.
+* oscar64 `-O2` and `-Os`: the program is 1 to 2.4 KB smaller, but the status panel is
+  filled in the wrong places and the frame timer never comes back, so the game stops
+  after its first tick (in Foenijs; the cause was not tracked down). The build uses the
+  default optimisation.
 
 Whether the first two also fail on the real machine is not known yet.
 
@@ -103,6 +112,7 @@ needs an SD card image inserted from the Card Library first).
 | 20 x 12 visible 16x16 tiles | Tile map with 16x16 tiles, hardware scroll |
 | Up to 352 tiles in a level | Two tile sets (256 tiles each) selected per map entry |
 | Masked tiles over the star field | Transparent pixels in the tile layer; stars on a layer behind |
+| Blocks of tiles drawn anywhere over the scenery (level 1's end creature, 96 x 112) | A second, small tile map on the layer in front, placed with its scroll registers |
 | Software sprites, 5 words per 16 px | 64 hardware sprites, 8-32 pixels square |
 | Logic every 3rd VBL at 50 Hz (16.7 fps) | Every 4th frame at 70 Hz (17.5 fps) |
 | YM2149 | Two SN76489 PSGs (SID sockets optional) - tune needs re-arranging |
@@ -111,9 +121,10 @@ Worst-case level (level 4): 90 KB tiles + 12 KB map + 117 KB level sprites + 128
 common sprites, about 350 KB of video data in a 512 KB machine.
 
 Still to check on hardware: whether a 300-row tile map is accepted (otherwise feed it
-through a smaller rolling window), scroll direction and offsets, and joystick bit
-polarity. Still to decode: how bosses and other shapes larger than 32x32 are built (only
-three frames exceed one sprite cell). The tile-set field of a map entry is bit 8 upwards
+through a smaller rolling window), scroll direction and offsets, two tile maps on two
+layers, and joystick bit polarity. Level 1's end creature is a block of map tiles, not
+a sprite; how the other levels build theirs is still to decode (only three frames exceed
+one sprite cell). The tile-set field of a map entry is bit 8 upwards
 (confirmed by f256lib's tilemap example).
 
 ## Requirements
@@ -143,9 +154,14 @@ read the same data files and follow the same core as its reference.
    bullets, explosions and their collisions; level 1's fixed creatures; lives and
    restart points; status panel; capsules, pick-ups (speed, energy, rear shot, power,
    zapper, side launcher with its missiles - every kind level 1 holds), credit bubbles; the mid-level scroll event; the arena worms before the
-   shop (a shot part goes up in a small explosion; the original throws it off as debris).
-2. Still to do for level 1: the shop, the end-of-level boss and the change of level, game-over and
-   continue screens, the star field, sound.
+   shop (a shot part goes up in a small explosion; the original throws it off as debris);
+   the end creature (block, arm, weak spot, its end with bubbles and explosions - seven
+   explosions at a time, not twenty at once) and the end of the level. The level then
+   starts again with score, lives, cash and weapons kept, because only one level is in
+   the build.
+2. Still to do for level 1: the shop, loading the next level, game-over and
+   continue screens, the star field, sound. Before any of it: move tables out of the
+   47 KB program region.
 3. Run it on the real F256K and fix what the hardware shows.
 4. Levels 2-5 as separate builds or loaded from the SD card.
 5. Bevy front end on the same data.

@@ -43,6 +43,13 @@ static void draw_objects(void)
 	 * four pixels apart, so the first part and every second one after it make a whole
 	 * worm; the parts in between are shown only if sprites are left over. */
 	used = 0;
+	for (n = 0; n <= X2_BOSS_ARM && used < spare; n++)          /* so does the end creature: weak spot and arm */
+		if (game_boss_sprite(n, &frame, &x, &y))
+			plat_show_sprite(spare_slot[used++], frame, x, y);
+	if (game_block(&x, &y))
+		plat_place_block(1, x, y);
+	else
+		plat_place_block(0, 0, 0);
 	for (n = 0; n < X2_MAX_LAUNCHERS && used + 1 < spare; n++)   /* so do the side launchers: pod and flame */
 		if (game_launcher(n, &frame, &flame, &x, &y))
 		{
@@ -79,7 +86,7 @@ int main(int argc, char *argv[])
 		game_tick(plat_read_pad());
 		plat_set_scroll(x2_game.scroll_y);
 		draw_objects();
-		plat_show_status(x2_game.energy, x2_game.score, x2_game.lives, x2_game.cash);
+		plat_show_status(x2_game.energy, x2_game.score, x2_game.lives, x2_game.cash, x2_game.level_done != 0);
 		plat_wait_frames(X2_FRAMES_PER_TICK);
 	}
 }

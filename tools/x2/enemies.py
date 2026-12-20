@@ -201,6 +201,44 @@ def snake_cell_words(level_img, n):
     return {w for i in range(sn["count"]) for w in struct.unpack_from(">4H", level_img, sn["cells"] + 10 * i + 2 - LEVEL)}
 
 
+def _boss_words(level_img, bs):
+    """(the block's tile words, the three pictures of its animated cells)."""
+    block = list(struct.unpack_from(f">{bs['cols'] * bs['rows']}H", level_img, bs["tiles"] - LEVEL))
+    return block, [list(struct.unpack_from(">8H", level_img, a - LEVEL)) for a in bs["mouth"]]
+
+
+def boss_tile_words(level_img, n):
+    spec = fixed_spec(level_img, n)
+    if not spec or "boss" not in spec:
+        return set()
+    block, mouth = _boss_words(level_img, spec["boss"])
+    return {w for w in block if w} | {w for m in mouth for w in m if w}
+
+
+def convert_boss(conv, level_img, n, tile_ids):
+    """The creature at the end of the level as plain data."""
+    spec = fixed_spec(level_img, n)
+    if not spec or "boss" not in spec:
+        return None
+    bs = spec["boss"]
+    u16 = lambda addr: struct.unpack_from(">H", level_img, addr - LEVEL)[0]
+    longs = lambda addr, count: struct.unpack_from(f">{count}I", level_img, addr - LEVEL)
+    block, mouth = _boss_words(level_img, bs)
+    missing = [w for w in block + [w for m in mouth for w in m] if w and w not in tile_ids]
+    if missing and tile_ids:
+        raise ValueError(f"level {n}: end creature tiles not exported: {missing}")
+    return dict(cols=bs["cols"], rows=bs["rows"], tiles=[tile_ids.get(w, 0) for w in block],
+                mouth=[[tile_ids.get(w, 0) for w in m] for m in mouth], mouth_cells=list(bs["mouth_cells"]),
+                spot_frames=[conv.frame(a) for a in longs(bs["spot_frames"], 4)], part_frame=conv.frame(bs["part_frame"]),
+                head_frames=[conv.frame(a) for a in longs(bs["head_frames"], 8)],
+                bullet_frames=[conv.frame(longs(bs["bullet_anim"] + 6 * i, 1)[0]) for i in range(3)],
+                energy=u16(bs["energy"]), wake=u16(bs["wake"]), fight=u16(bs["fight"]), show=u16(bs["show"]))
+
+
+def _boss_frames(b):
+    return b["spot_frames"] + [b["part_frame"]] + b["head_frames"] + b["bullet_frames"]
+
+
 def convert_snakes(conv, level_img, n, tile_ids, path_words):
     """The arena's worms as plain data; their path scripts are appended to `path_words`."""
     spec = fixed_spec(level_img, n)
@@ -251,6 +289,15 @@ LEVEL1_FIXED = dict(
     # first part and for the others, the word holding its speed
     snake=dict(holes=0x4FF6C, cells=0x4FAA2, parts=0x4FEE6, head_frames=0x50374, body_frames=0x50394,
                speed=0x4F062, count=16, slots=5),
+    # the creature at the end of the level ($508A8, $505AA, $5081A, $503DA, $50478): a block
+    # of 6 x 7 tile words; three pictures of 2 x 4 words for the cells that animate, and
+    # where in the block the two rows of four go; frames of its weak spot (four longs), of
+    # the parts of its arm, of the arm's last part by direction (eight longs), the animation
+    # of what it fires; the words holding its energy and the scroll positions at which it
+    # wakes, starts to fight and is drawn
+    boss=dict(tiles=0x509EE, cols=6, rows=7, mouth=(0x50A42, 0x50A52, 0x50A62), mouth_cells=(31, 37),
+              spot_frames=0x50866, part_frame=0x5405A, head_frames=0x5058A, bullet_anim=0x4F4B0,
+              energy=0x4F058, wake=0x505AC, fight=0x506A6, show=0x5081C),
     types={
         # creatures drawn as 2 x 2 map tiles that animate, shoot sideways and can be destroyed
         1: dict(kind=K_TILES, box=(0x0A, 4, 0x12, 0x18), frames=4, shift=2, rows=2, fire_at=0, rate=0x4F04F,
@@ -302,7 +349,12 @@ def _tile_words(level_img, t):
 
 
 def fixed_tile_words(level_img, n):
-    """Map words the fixed creatures write, so the tile exporter includes those tiles."""
+    """Tile words the level's routines draw with, so the tile exporter includes those tiles."""
+    return map_tile_words(level_img, n) | boss_tile_words(level_img, n)
+
+
+def map_tile_words(level_img, n):
+    """The words among those that are written into the map itself."""
     spec = fixed_spec(level_img, n)
     words = set()
     for t in (spec["types"].values() if spec else ()):
@@ -385,9 +437,10 @@ def convert(main_img, level_img, frame_ids, n=0, tile_ids=None):
     small, big = energies(level_img)
     fixed = convert_fixed(conv, level_img, n, tile_ids or {})
     snake = convert_snakes(conv, level_img, n, tile_ids or {}, words)
+    boss = convert_boss(conv, level_img, n, tile_ids or {})
     pickups = [conv.anim(struct.unpack_from(">I", main_img, PICKUP_TABLE + 6 * i + 2 - MAIN)[0]) for i in range(PICKUPS)]
     cash_end, cash_mid = struct.unpack_from(">2H", level_img, 0x3C)   # least cash on entering the shop ($7D08, $7D30)
-    return dict(ship_explosion=conv.anim(SHIP_EXPLOSION), snake=snake, cash_end=cash_end, cash_mid=cash_mid, pickups=pickups, bubble_small=conv.anim(BUBBLE_SMALL),
+    return dict(ship_explosion=conv.anim(SHIP_EXPLOSION), snake=snake, boss=boss, cash_end=cash_end, cash_mid=cash_mid, pickups=pickups, bubble_small=conv.anim(BUBBLE_SMALL),
                 bubble_big=conv.anim(BUBBLE_BIG), **fixed, waves=[w for w in waves if w["type"] < types], defs=defs, types=types, anims=conv.anims,
                 paths=words, path_start=starts, energy_small=small, energy_big=big,
                 explosion_small=conv.anim(EXPLOSION_SMALL), explosion_big=conv.anim(EXPLOSION_BIG),
@@ -407,6 +460,8 @@ def frames_used(e):
     out.update(d["bullet_frame"] for d in e["fixed_defs"])
     if e.get("snake"):
         out.update(e["snake"]["head_frames"] + e["snake"]["body_frames"])
+    if e.get("boss"):
+        out.update(_boss_frames(e["boss"]))
     return out
 
 
@@ -419,6 +474,10 @@ def renumber_frames(e, ids):
     if e.get("snake"):
         out["snake"] = dict(e["snake"], head_frames=[ids[f] for f in e["snake"]["head_frames"]],
                             body_frames=[ids[f] for f in e["snake"]["body_frames"]])
+    if e.get("boss"):
+        b = e["boss"]
+        out["boss"] = dict(b, spot_frames=[ids[f] for f in b["spot_frames"]], part_frame=ids[b["part_frame"]],
+                           head_frames=[ids[f] for f in b["head_frames"]], bullet_frames=[ids[f] for f in b["bullet_frames"]])
     return out
 
 

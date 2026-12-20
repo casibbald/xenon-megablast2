@@ -118,16 +118,18 @@ def export_sprites(frames, pal, outdir, name):
     return len(blob), sum(1 for e in index if e["f256"] is None), index
 
 
-def export_level(data, outdir, n, extra_words=()):
+def export_level(data, outdir, n, extra_words=(), overlay_words=()):
     """Tiles, map, palette and sprites of one level module in both flavours.  `extra_words`
     are map words the game writes into the map later (fixed creatures), so their tiles
-    are exported too."""
+    are exported too.  `overlay_words` are tiles that are only ever drawn over the map
+    (the end creature's block): they get no solidity mask of their own."""
     os.makedirs(outdir, exist_ok=True)
     hdr = gfx.level_header(data)
     pal = gfx.palette_at(data, hdr["palette"] - gfx.LEVEL_BASE)
     rows = gfx.level_map(data, hdr)
     limit = (len(data) - (hdr["tile_base"] - gfx.LEVEL_BASE)) // 16 - 12
     words = sorted({w for row in rows for w in row if w and (w & 0x7FFF) < limit})
+    map_words = set(words)
     words += sorted({w for w in extra_words if w and (w & 0x7FFF) < limit} - set(words))   # after the map's own
     ids = {0: 0}
     ids.update({w: i + 1 for i, w in enumerate(words)})   # tile id 0 = empty
@@ -136,6 +138,9 @@ def export_level(data, outdir, n, extra_words=()):
     with open(os.path.join(outdir, "tiles.bin"), "wb") as fh:      # 256 bytes per tile, 256 tiles per set
         fh.write(b"".join(tiles))
     solid = [tile_solidity(t) for t in tiles]
+    for w in set(overlay_words) - map_words:
+        if w in ids:
+            solid[ids[w]] = solid[0]
     with open(os.path.join(outdir, "solid.bin"), "wb") as fh:      # 32 bytes per tile, see tile_solidity
         fh.write(b"".join(solid))
     # the same without repeats, for machines short of memory: one byte per tile naming its mask
@@ -171,6 +176,7 @@ def export_level(data, outdir, n, extra_words=()):
 
 # F256K memory layout used by src/f256k_main.c (512 KB machine, program in the low 64 KB)
 F256_TILES_ADDR, F256_MAP_ADDR, F256_LEVEL_SPRITES_ADDR, F256_MAIN_SPRITES_ADDR = 0x10000, 0x28000, 0x2C000, 0x4C000
+F256_BLOCK_MAP_ADDR = 0x2B000   # the level map is 300 x 20 words and ends at 0x2AEE0
 CHUNK = 0x10000
 SHIP_FRAME_TABLE = 0x6906   # 13 frame pointers indexed by the ship's tilt (-6..6)
 
@@ -318,6 +324,15 @@ def write_data_header(path, n, level_index, enemies):
                   f"\t{p}holes, {p}cells, {len(sn['holes'])}, {sn['slots']}, {sn['parts']}, {sn['speed']}, "
                   f"{sn['score_head']}, {sn['score_body']},",
                   "\t{" + ", ".join(map(str, sn["head_frames"])) + "}, {" + ", ".join(map(str, sn["body_frames"])) + "},", "};"]
+    bs = e.get("boss")
+    if bs:
+        join = lambda values: ", ".join(map(str, values))
+        lines += _array("uint16_t", p + "boss_tiles", bs["tiles"], bs["cols"])
+        lines += [f"static const struct x2_boss_def {p}boss = {{",
+                  f"	{bs['wake']}, {bs['fight']}, {bs['show']}, {bs['energy']}, {bs['cols']}, {bs['rows']}, {p}boss_tiles,",
+                  "	{" + ", ".join("{" + join(m) + "}" for m in bs["mouth"]) + "}, {" + join(bs["mouth_cells"]) + "},",
+                  "	{" + join(bs["spot_frames"]) + "}, " + str(bs["part_frame"]) + ", {" + join(bs["head_frames"]) + "}, {"
+                  + join(bs["bullet_frames"]) + "},", "};"]
     lines += ["", f"static const struct x2_level_data x2_level{n}_data = {{",
               f"\t{p}frames, {len(level_index)},", f"\t{p}waves, {len(e['waves'])},",
               f"\t{p}defs, {e['types']},", f"\t{p}anims,", f"\t{p}paths, {p}path_start, {len(e['path_start'])},",
@@ -326,7 +341,7 @@ def write_data_header(path, n, level_index, enemies):
               f"\t{p}fixed, {len(e['fixed'])}, {p}fixed_defs, {len(e['fixed_defs'])}, {p}fixed_tiles,",
               f"\t{e['ship_explosion']}, {p}pickups, {e['bubble_small']}, {e['bubble_big']},",
               f"\t{e['midway_y']}, {e['midway_scroll']}, {e['arena_top']}, {e['arena_bottom']}, {e['cash_mid']}, {e['cash_end']},",
-              f"\t{'&' + p + 'snake' if sn else '0'},",
+              f"\t{'&' + p + 'snake' if sn else '0'}, {'&' + p + 'boss' if bs else '0'},",
               "};", "", "#endif"]
     with open(path, "w") as fh:
         fh.write("\n".join(lines) + "\n")
@@ -339,6 +354,7 @@ def write_f256_header(path, n, level, main_bytes, assets_rel="../extracted/asset
              f"#define X2_TILES_ADDR          0x{F256_TILES_ADDR:x}ul",
              f"#define X2_TILE_SETS           {level['tile_sets']}",
              f"#define X2_MAP_ADDR            0x{F256_MAP_ADDR:x}ul",
+             f"#define X2_BLOCK_MAP_ADDR      0x{F256_BLOCK_MAP_ADDR:x}ul   /* a small second tile map, after the level's */",
              f"#define X2_LEVEL_SPRITES_ADDR  0x{F256_LEVEL_SPRITES_ADDR:x}ul",
              f"#define X2_MAIN_SPRITES_ADDR   0x{F256_MAIN_SPRITES_ADDR:x}ul"]
     lines.append("")

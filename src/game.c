@@ -33,6 +33,8 @@ static uint8_t track_wave(uint8_t count);
 static void untrack_wave(uint8_t id);
 static void level_events(void);
 static uint8_t hit_snakes(int16_t x1, int16_t y1, int16_t x2, int16_t y2, uint8_t one);
+static uint8_t hit_boss(int16_t x1, int16_t y1, int16_t x2, int16_t y2, uint8_t damage);
+static void boss_reset(void);
 static void spawn_blast(int16_t x, int16_t y, uint8_t big);
 static void follow_path(struct x2_enemy *e);
 
@@ -162,28 +164,40 @@ static void place_ship(int16_t x, uint16_t scroll)
 
 /* $7708: a level starts with both trigger marks far away, so everything listed at or
  * before the starting position is placed on the first tick. */
-void game_start_level(uint8_t level)
+static void enter_level(uint8_t level)
 {
 	plat_load_level(level);
 	level_data = plat_level_data(level);
 	x2_game.level = level;
-	x2_game.lives = X2_LIVES;
-	x2_game.score = 0;
-	x2_game.speedup = 0;
-	x2_game.gun_level = x2_game.saved_gun = 0;
-	x2_game.rear_level = x2_game.saved_rear = X2_NO_WEAPON;
-	x2_game.launchers = x2_game.saved_launchers = 0;
-	x2_game.cash = x2_game.saved_cash = 0;
+	x2_game.saved_gun = x2_game.gun_level;         /* $3D9C: what the ship has now is what it restarts with */
+	x2_game.saved_rear = x2_game.rear_level;
+	x2_game.saved_launchers = x2_game.launchers;
+	x2_game.saved_cash = x2_game.cash;
 	x2_game.midway_done = 0;
 	x2_game.game_over = 0;
+	x2_game.level_done = 0;
+	x2_game.tick = 0;
 	if (x2_game.random == 0)
 		x2_game.random = 0xace1u;
+	boss_reset();
 	place_ship(X2_SHIP_START_X, X2_SCROLL_START);
 	x2_game.back_limit = X2_SCROLL_START - 1;
 	x2_game.wave_mark = X2_FIRST_MARK;
 	x2_game.fixed_mark = X2_FIRST_MARK;
 	x2_game.checkpoint_x = X2_SHIP_START_X;
 	x2_game.checkpoint_scroll = X2_SCROLL_START;
+}
+
+void game_start_level(uint8_t level)
+{
+	x2_game.lives = X2_LIVES;
+	x2_game.score = 0;
+	x2_game.speedup = 0;
+	x2_game.gun_level = 0;
+	x2_game.rear_level = X2_NO_WEAPON;
+	x2_game.launchers = 0;
+	x2_game.cash = 0;
+	enter_level(level);
 }
 
 /* $7586: play resumes with the ship at (x, 176) and the level scrolled to `scroll`:
@@ -686,7 +700,7 @@ static uint8_t aim(int16_t dx, int16_t dy)
 	return d;
 }
 
-static void spawn_bullet(int16_t x, int16_t y, uint8_t dir, uint16_t frame, uint8_t speed)
+static uint8_t spawn_bullet(int16_t x, int16_t y, uint8_t dir, uint16_t frame, uint8_t speed)
 {
 	uint8_t i;
 
@@ -694,14 +708,17 @@ static void spawn_bullet(int16_t x, int16_t y, uint8_t dir, uint16_t frame, uint
 		if (!x2_game.bullets[i].active)
 		{
 			x2_game.bullets[i].active = 1;
+			x2_game.bullets[i].spin = 0;
+			x2_game.bullets[i].age = 0;
 			x2_game.bullets[i].dir = dir;
 			x2_game.bullets[i].frame = frame;
 			x2_game.bullets[i].speed = speed;
 			x2_game.bullets[i].x = fixed(x);
 			x2_game.bullets[i].y = fixed(y);
-			return;
+			return i;
 		}
 	x2_game.bullets_lost++;
+	return X2_NO_SLOT;
 }
 
 /* $9A48: a wave's fire rate fills a byte; each overflow is a shot, aimed at the ship
@@ -1396,6 +1413,298 @@ static uint8_t hit_snakes(int16_t x1, int16_t y1, int16_t x2, int16_t y2, uint8_
 }
 
 /* $65A4 */
+
+/* ---- level 1's end creature ($508A8, $505AA, $50478, $503DA) ----
+ * A block of map tiles hanging from the top of the level, with a weak spot and an arm of
+ * eight sprites.  It is made with the level and lies still until the scroll reaches
+ * wake_scroll; from then on the ship may fly back as far as that.  The fight starts at
+ * fight_scroll: the arm comes out for 99 ticks and is drawn in for 40, and the creature
+ * goes down 51 lines and back up with rests in between.  Only a hit on the weak spot
+ * counts.  It keeps its state when a life is lost. */
+static void boss_reset(void)
+{
+	const struct x2_boss_def *d = level_data->boss;
+	struct x2_boss *b = &x2_game.boss;
+	uint8_t k;
+
+	b->state = d ? X2_BOSS_ASLEEP : X2_BOSS_GONE;
+	b->reach = b->pulse = b->flash = b->fire_acc = b->head_dir = b->picture = b->angle = 0;
+	b->dir = 0;
+	b->y = X2_BOSS_TOP;
+	b->energy = d ? d->energy : 0;
+	b->count = b->timer = b->turn_rate = 0;
+	b->turn = 0;
+	for (k = 0; k < X2_BOSS_ARM; k++)
+		b->px[k] = b->py[k] = 0;
+	x2_game.ending = 0;
+	x2_game.blasts_due = 0;
+}
+
+static uint16_t random_below(uint16_t n)       /* $28A4 */
+{
+	return (next_random() >> 2) % n;
+}
+
+/* $50478: every part starts where the one before it is, with that one's heading and
+ * turn, and goes on `reach` lines along the same curve ($9AEC); the first starts at the
+ * creature with the three values the creature worked out the tick before.  The last
+ * part faces the ship and, with the arm fully out, fires at it. */
+static void update_boss_arm(void)
+{
+	const struct x2_boss_def *d = level_data->boss;
+	struct x2_boss *b = &x2_game.boss;
+	int32_t x, y, turn;
+	uint32_t angle;
+	uint16_t acc;
+	uint8_t k, s, a, slot;
+
+	if (b->state != X2_BOSS_AWAKE)
+		return;
+	x = fixed(X2_BOSS_ARM_X);
+	y = fixed(b->y + X2_BOSS_ARM_Y - (int16_t)x2_game.scroll_y);
+	angle = (uint32_t)b->angle << 16;
+	turn = b->turn;
+	for (k = 0; k < X2_BOSS_ARM; k++)
+	{
+		for (s = 0; s < b->reach; s++)
+		{
+			a = (uint8_t)(angle >> 16);
+			y += (int32_t)x2_sine[a] * 1024;
+			x += (int32_t)x2_sine[(uint16_t)a + 64] * 1024;
+			angle = (angle + (uint32_t)turn) & 0x00fffffful;
+			turn += b->turn_rate;
+		}
+		b->px[k] = whole(x);
+		b->py[k] = whole(y);
+	}
+	if (b->reach == 0)
+		return;
+	b->head_dir = aim(x2_game.ship_x - b->px[X2_BOSS_ARM - 1], x2_game.ship_y - b->py[X2_BOSS_ARM - 1]);
+	if (b->reach < X2_BOSS_REACH)
+		return;
+	acc = (uint16_t)b->fire_acc + X2_BOSS_FIRE;
+	b->fire_acc = (uint8_t)acc;
+	if (acc > 0xff)
+	{
+		b->fire_acc = (uint8_t)next_random() & 0x3f;
+		slot = spawn_bullet(b->px[X2_BOSS_ARM - 1], b->py[X2_BOSS_ARM - 1], b->head_dir, d->bullet_frames[0],
+		                    X2_BOSS_BULLET_SPEED);
+		if (slot != X2_NO_SLOT)
+			x2_game.bullets[slot].spin = 1;
+	}
+}
+
+/* $505AA */
+static void update_boss(void)
+{
+	static const uint8_t pictures[4] = {0, 1, 2, 1};       /* $507FC */
+	const struct x2_boss_def *d = level_data->boss;
+	struct x2_boss *b = &x2_game.boss;
+	uint16_t t;
+	uint8_t p, i;
+
+	if (b->state == X2_BOSS_GONE)
+		return;
+	b->flash = 0;
+	if (x2_game.scroll_y > d->wake_scroll)
+		return;
+	b->state = X2_BOSS_AWAKE;
+	if (b->count == 0 && x2_game.scroll_y <= d->fight_scroll)
+	{
+		b->count = 1;
+		b->dir = 0;
+		b->timer = 170;
+	}
+	if (b->count != 0)
+	{
+		if (b->count > 0)
+		{
+			if (b->reach < X2_BOSS_REACH)
+				b->reach++;
+		}
+		else if (b->reach)
+			b->reach--;
+		if (++b->count == 0)
+			b->count = 1;
+		if (b->count >= X2_BOSS_OPEN)
+			b->count = -X2_BOSS_SHUT;
+		/* three sways for the arm, from the tick count ($506FE) */
+		t = x2_game.tick & 0x7f;
+		if (t & 0x40)
+			t = 0x7f - t;
+		b->angle = (uint8_t)(t + 0x20);
+		t = (x2_game.tick + 0x50) & 0xff;
+		if (t & 0x80)
+			t = ~t & 0xff;
+		b->turn = ((int32_t)t - 0x40) * 1024;
+		t = (x2_game.tick + 0xa0) & 0x1ff;
+		if (t & 0x100)
+			t ^= 0x1ff;
+		b->turn_rate = ((int16_t)t - 0x80) * 32;
+		/* down for 51 ticks, a rest, back up, a longer rest ($5075E) */
+		b->y += b->dir;
+		if (b->y < X2_BOSS_TOP)
+		{
+			b->y = X2_BOSS_TOP;
+			b->timer = 0;
+		}
+		if (b->y > X2_BOSS_LOW)
+		{
+			b->y = X2_BOSS_LOW;
+			b->timer = 0;
+		}
+		if (--b->timer < 0)
+		{
+			if (b->dir < 0)
+			{
+				b->dir = 0;
+				b->timer = 170;
+			}
+			else if (b->dir > 0)
+			{
+				b->dir = 0;
+				b->timer = 60;
+			}
+			else
+			{
+				b->timer = 50;
+				b->dir = b->y == X2_BOSS_TOP ? 1 : -1;
+			}
+		}
+		b->pulse += (uint8_t)(d->energy - b->energy);
+	}
+	p = pictures[(x2_game.tick >> 2) & 3];
+	if (p != b->picture)
+	{
+		b->picture = p;
+		for (i = 0; i < 4; i++)
+		{
+			plat_set_block_tile(d->mouth_cell[0] + i, d->mouth[p][i]);
+			plat_set_block_tile(d->mouth_cell[1] + i, d->mouth[p][4 + i]);
+		}
+	}
+}
+
+/* $503DA, the end: everything in the enemy list goes ($F14), eighteen bubbles appear at
+ * random places ($2996) and twenty explosions ($4A98; here as many at a time as there
+ * are sprites for them).  The level is finished once the bubbles are gone. */
+static void end_boss(void)
+{
+	uint8_t i;
+
+	x2_game.boss.state = X2_BOSS_GONE;
+	for (i = 0; i < X2_MAX_ENEMIES; i++)
+		if (!(x2_game.enemies[i].flags & X2_DEF_PICKUP))
+			x2_game.enemies[i].active = 0;
+	for (i = 0; i < X2_TRACKED_WAVES; i++)
+		x2_game.tracked[i].id = 0;
+	for (i = 0; i < X2_BOSS_BONUS; i++)
+	{
+		spawn_pickup(10 + (int16_t)random_below(300), 6 + (int16_t)random_below(180), X2_PICK_BUBBLE, 0);
+		spawn_pickup(10 + (int16_t)random_below(300), 6 + (int16_t)random_below(180), X2_PICK_BUBBLE + 1, 0);
+	}
+	x2_game.blasts_due = X2_BOSS_BLASTS;
+	x2_game.ending = 1;
+}
+
+/* Something with this box meets the creature: 0 = no, 1 = the arm (which stops any shot,
+ * $6210), 2 = the body.  The body takes `damage` only where the box also covers the
+ * weak spot.  Nothing can be touched before the fight starts ($507F4). */
+static uint8_t hit_boss(int16_t x1, int16_t y1, int16_t x2, int16_t y2, uint8_t damage)
+{
+	const struct x2_boss_def *d = level_data->boss;
+	struct x2_boss *b = &x2_game.boss;
+	const struct x2_frame *f;
+	int16_t top, bx, by;
+	uint8_t k;
+
+	if (b->state != X2_BOSS_AWAKE || b->count == 0)
+		return 0;
+	if (b->reach)
+		for (k = 0; k < X2_BOSS_ARM; k++)
+		{
+			f = game_frame(k == X2_BOSS_ARM - 1 ? d->head_frames[b->head_dir] : d->part_frame);
+			bx = b->px[k] + f->box_x - f->hot_x;
+			by = b->py[k] + f->box_y - f->hot_y;
+			if (bx + f->box_w - 1 >= x1 && bx <= x2 && by + f->box_h - 1 >= y1 && by <= y2)
+				return 1;
+		}
+	top = b->y - (int16_t)x2_game.scroll_y;
+	if (x2 < X2_BOSS_BOX_X1 || x1 > X2_BOSS_BOX_X2 || y2 < top + X2_BOSS_BOX_Y1 || y1 > top + X2_BOSS_BOX_Y2)
+		return 0;
+	if (damage && x2 >= X2_BOSS_SPOT_X1 && x1 <= X2_BOSS_SPOT_X2 && y2 >= top + X2_BOSS_SPOT_Y1
+	    && y1 <= top + X2_BOSS_SPOT_Y2)
+	{
+		b->flash = 1;
+		x2_game.boss_hits++;
+		b->energy -= damage;
+		if (b->energy <= 0)
+			end_boss();
+	}
+	return 2;
+}
+
+/* For the display: is the creature's block on screen, and where ($5081A). */
+uint8_t game_block(int16_t *x, int16_t *y)
+{
+	const struct x2_boss_def *d = level_data->boss;
+
+	if (!d || x2_game.boss.state == X2_BOSS_GONE || x2_game.scroll_y >= d->show_scroll)
+		return 0;
+	*x = X2_BOSS_X;
+	*y = x2_game.boss.y - (int16_t)x2_game.scroll_y;
+	return *y > -(int16_t)(d->rows * 16) && *y < X2_SCREEN_ROWS;
+}
+
+/* Its sprites: 0 = the weak spot, 1..8 = the arm from the creature outwards. */
+uint8_t game_boss_sprite(uint8_t n, uint16_t *frame, int16_t *x, int16_t *y)
+{
+	const struct x2_boss_def *d = level_data->boss;
+	const struct x2_boss *b = &x2_game.boss;
+	int16_t bx, by;
+
+	if (n == 0)
+	{
+		if (b->flash || !game_block(&bx, &by))     /* drawn with the block ($5083E) */
+			return 0;
+		*frame = d->spot_frames[(b->pulse >> 6) & 3];
+		*x = X2_BOSS_SPOT_X;
+		*y = by + X2_BOSS_SPOT_Y;
+		return 1;
+	}
+	if (!d || b->state != X2_BOSS_AWAKE || n > X2_BOSS_ARM)
+		return 0;                                  /* the arm is sprites of its own: it shows even with the block off screen */
+	*frame = (n == X2_BOSS_ARM && b->count != 0) ? d->head_frames[b->head_dir] : d->part_frame;
+	*x = b->px[n - 1];
+	*y = b->py[n - 1];
+	return 1;
+}
+
+/* After the end creature: its explosions, and the level is over when the last of its
+ * bubbles has been collected or has dropped away ($4EE6).  $7D08: on the way to the shop
+ * the player is given a least amount of cash. */
+static void end_level(void)
+{
+	uint8_t i;
+
+	for (i = 0; i < X2_MAX_BLASTS && x2_game.blasts_due; i++)
+		if (!x2_game.blasts[i].active)
+		{
+			spawn_blast((int16_t)random_below(320), (int16_t)random_below(X2_SCREEN_ROWS), 1);
+			x2_game.blasts_due--;
+		}
+	if (!x2_game.ending || x2_game.blasts_due)
+		return;
+	for (i = 0; i < X2_MAX_ENEMIES; i++)
+		if (x2_game.enemies[i].active && (x2_game.enemies[i].flags & X2_DEF_PICKUP))
+			return;
+	x2_game.ending = 0;
+	x2_game.levels_done++;
+	if (x2_game.cash < (uint32_t)level_data->cash_end + 400)
+		x2_game.cash = (uint32_t)level_data->cash_end + 400 + (next_random() & 3) * 50;
+	x2_game.level_done = X2_LEVEL_DONE_TICKS;
+}
+
 static void hurt_ship(uint8_t damage)
 {
 	x2_game.ship_flash = 1;
@@ -1427,6 +1736,8 @@ static uint8_t touch_enemies(void)
 	}
 	for (i = hit_snakes(box[0], box[1], box[2], box[3], 0); i; i--)
 		hurt_ship(X2_TOUCH_DAMAGE);
+	if (hit_boss(box[0], box[1], box[2], box[3], 0))   /* it is not hurt by being rammed */
+		hurt_ship(X2_TOUCH_DAMAGE);
 	return wrecked;
 }
 
@@ -1453,6 +1764,8 @@ static void update_bullets(void)
 			b->active = 0;
 			continue;
 		}
+		if (b->spin)                               /* $4F4B0: two ticks a frame */
+			b->frame = level_data->boss->bullet_frames[(++b->age >> 1) % 3];
 		if (x2_game.dying)
 			continue;
 		f = game_frame(b->frame);
@@ -1558,7 +1871,7 @@ static void move_shots(void)
 	const struct x2_frame *f;
 	struct x2_enemy *e;
 	int16_t x, y, x2, y2;
-	uint8_t i, j;
+	uint8_t i, j, missile;
 
 	for (i = 0; i < X2_MAX_SHOTS; i++)
 	{
@@ -1582,17 +1895,28 @@ static void move_shots(void)
 			x2 = x + f->box_w - 1;
 			y2 = y + f->box_h - 1;
 		}
+		/* A shot is used up by what it hits ($60F0).  A missile is not: it does its
+		 * damage to one thing a tick for as long as it is over it, and flies on. */
+		missile = x2_game.shots[i].kind == X2_SHOT_MISSILE;
 		for (j = 0; j < X2_MAX_ENEMIES; j++)
 		{
 			e = &x2_game.enemies[j];
 			if (e->active && x2 >= e->x1 && x <= e->x2 && y2 >= e->y1 && y <= e->y2)
 			{
-				x2_game.shots[i].active = 0;
+				x2_game.shots[i].active = missile;
 				hit_enemy(j, x2_game.shots[i].damage);
 				break;
 			}
 		}
-		if (x2_game.shots[i].active && hit_snakes(x, y, x2, y2, 1))
+		if (j < X2_MAX_ENEMIES)
+			continue;
+		if (hit_snakes(x, y, x2, y2, 1))
+		{
+			x2_game.shots[i].active = missile;
+			continue;
+		}
+		j = hit_boss(x, y, x2, y2, x2_game.shots[i].damage);
+		if (j == 1 || (j == 2 && !missile))
 			x2_game.shots[i].active = 0;
 	}
 }
@@ -1606,6 +1930,8 @@ static void level_events(void)
 	const struct x2_level_data *lv = level_data;
 	uint8_t i;
 
+	if (x2_game.boss.state == X2_BOSS_AWAKE && x2_game.back_limit < lv->boss->wake_scroll)
+		x2_game.back_limit = lv->boss->wake_scroll;    /* $5066E: once the end creature is awake the ship may fly back to there */
 	if (lv->midway_y == 0)
 		return;
 	if (!x2_game.midway_done && x2_game.scroll_y + (uint16_t)x2_game.ship_y < lv->midway_y)
@@ -1639,12 +1965,22 @@ void game_tick(uint8_t pad)
 			game_start_level(x2_game.level);
 		return;
 	}
+	if (x2_game.level_done)                    /* provisional: the next level is not in the build yet, */
+	{                                          /* so the same one starts again with everything kept */
+		if (--x2_game.level_done == 0)
+			enter_level(x2_game.level);
+		return;
+	}
+	x2_game.tick++;
 	if (x2_game.dying)                         /* the world carries on while the ship explodes */
 	{
 		update_enemies();
 		update_snakes();
+		update_boss_arm();
+		update_boss();
 		update_bullets();
 		update_blasts();
+		end_level();
 		if (x2_game.ship_anim.ticks == 0)          /* its last frame has been shown */
 			lose_life();
 		else
@@ -1657,9 +1993,14 @@ void game_tick(uint8_t pad)
 	start_fixeds();
 	update_enemies();
 	update_snakes();
+	update_boss_arm();
+	update_boss();
 	move_shots();
 	update_bullets();
 	update_blasts();
+	end_level();
+	if (x2_game.level_done)
+		return;
 	remember_position();
 	x2_game.scroll_delta = 0;
 	scroll_level(pad);

@@ -44,6 +44,34 @@
 #define X2_SNAKE_CELLS     16
 #define X2_CELL_TICKS      20    /* $5008E: length of a hole's animation */
 #define X2_GAME_OVER_TICKS 45    /* provisional: the original goes to its continue screen */
+#define X2_LEVEL_DONE_TICKS 45   /* provisional: the original goes to the shop and the next level */
+
+/* Level 1's end creature.  Places are from the top-left corner of its block. */
+#define X2_BOSS_ASLEEP     1     /* made with the level ($508A8), not yet reached */
+#define X2_BOSS_AWAKE      2     /* $DA1: its arm exists */
+#define X2_BOSS_GONE       0
+#define X2_BOSS_X          112   /* $5082A: the block's left edge */
+#define X2_BOSS_BOX_X1     128   /* $5067C: what stops shots and hurts the ship */
+#define X2_BOSS_BOX_X2     200
+#define X2_BOSS_BOX_Y1     4
+#define X2_BOSS_BOX_Y2     84
+#define X2_BOSS_SPOT_X1    152   /* $503E8: the only place a hit counts */
+#define X2_BOSS_SPOT_X2    167
+#define X2_BOSS_SPOT_Y1    68
+#define X2_BOSS_SPOT_Y2    82
+#define X2_BOSS_SPOT_X     152   /* $50848: where the weak spot's frame is drawn */
+#define X2_BOSS_SPOT_Y     66
+#define X2_BOSS_ARM_X      160   /* $504AE: where the arm starts */
+#define X2_BOSS_ARM_Y      96
+#define X2_BOSS_TOP        16    /* $50766: level lines it moves between */
+#define X2_BOSS_LOW        480
+#define X2_BOSS_REACH      11    /* $506C6: lines between the arm's parts when fully out */
+#define X2_BOSS_OPEN       100   /* $506F0: ticks the arm is out, then */
+#define X2_BOSS_SHUT       40    /* $506F8: ticks it is drawn in */
+#define X2_BOSS_FIRE       15    /* $50518: added to the fire counter every tick the arm is fully out */
+#define X2_BOSS_BULLET_SPEED 4   /* $5053A */
+#define X2_BOSS_BONUS      9     /* $50448: bubbles of each size it leaves */
+#define X2_BOSS_BLASTS     20    /* $5044E: explosions all over the screen */
 #define X2_SHIP_START_X    160   /* $72CA */
 #define X2_SHIP_START_Y    176   /* $72D0; also where the ship reappears ($7596) */
 #define X2_FIRST_MARK      0x7fee /* $7718: trigger marks at the start of a level */
@@ -117,8 +145,30 @@ struct x2_snake               /* an arena worm: an unseen leader and the parts t
 	uint8_t  angle[X2_SNAKE_PARTS];
 };
 
+struct x2_boss
+{
+	uint8_t  state;           /* X2_BOSS_* */
+	uint8_t  reach;           /* $54: how far the arm is out, 0..11 */
+	int8_t   dir;             /* $2E: -1 up, 0 still, 1 down */
+	uint8_t  pulse;           /* $D71: its weak spot beats faster as its energy goes */
+	uint8_t  flash;           /* hit this tick */
+	uint8_t  fire_acc;        /* $5E of the arm's last part */
+	uint8_t  head_dir;        /* which way that part faces */
+	uint8_t  picture;         /* which picture of the animated cells is shown */
+	uint8_t  angle;           /* $2C: the arm's first heading, 64 = straight down */
+	int16_t  y;               /* $24: level line of the block's top */
+	int16_t  energy;          /* $32 */
+	int16_t  count;           /* $28: 0 before the fight, 1..99 arm out, -40..-1 arm in */
+	int16_t  timer;           /* $30: ticks left of the current move or rest */
+	int16_t  turn_rate;       /* $52 */
+	int32_t  turn;            /* $4E */
+	int16_t  px[X2_BOSS_ARM], py[X2_BOSS_ARM];   /* the arm's parts on screen */
+};
+
 struct x2_bullet
 {
+	uint8_t  spin;            /* the end creature's: it turns through its three frames */
+	uint8_t  age;
 	uint8_t  active, dir;     /* direction 0..7, 0 = up, clockwise */
 	uint8_t  speed;           /* pixels per tick */
 	uint16_t frame;
@@ -165,6 +215,11 @@ struct x2_game_state
 	uint32_t cash, saved_cash;        /* $C9A, $CA6: credits for the shop */
 	uint8_t  midway_done;     /* $DA2 */
 	uint8_t  game_over;       /* ticks left of the pause after the last life */
+	uint8_t  level_done;      /* ticks left of the pause after the level is finished */
+	uint8_t  ending;          /* $A07: the end creature is destroyed; its bubbles are still about */
+	uint8_t  blasts_due;      /* explosions of its end still to be shown */
+	uint16_t tick;            /* $CDC: ticks since the level started */
+	struct x2_boss boss;
 	uint8_t  next_wave;
 	struct x2_wave_track tracked[X2_TRACKED_WAVES];
 	int16_t  energy;          /* $CC6 */
@@ -177,6 +232,8 @@ struct x2_game_state
 	struct x2_snake  snakes[X2_SNAKES];
 	uint8_t  cell_ticks[X2_SNAKE_CELLS];   /* $D3C: animation counters of the holes */
 	/* counters for testing; kept across restarts */
+	uint16_t levels_done;     /* times a level was finished */
+	uint16_t boss_hits;       /* hits that counted on the end creature */
 	uint16_t deaths;          /* lives lost */
 	uint16_t game_overs;      /* times the last life was lost (provisional: the level starts again) */
 	uint16_t waves_started, spawned, killed, escaped;
@@ -201,6 +258,8 @@ int16_t  game_bullet_x(uint8_t slot);
 int16_t  game_bullet_y(uint8_t slot);
 uint8_t  game_snake_part(uint8_t n, uint8_t k, uint16_t *frame, int16_t *x, int16_t *y);
 uint8_t  game_launcher(uint8_t n, uint16_t *pod, uint16_t *flame, int16_t *x, int16_t *y);
+uint8_t  game_block(int16_t *x, int16_t *y);
+uint8_t  game_boss_sprite(uint8_t n, uint16_t *frame, int16_t *x, int16_t *y);
 void     game_ship_box(int16_t *box);                     /* x1, y1, x2, y2 on screen */
 
 #endif

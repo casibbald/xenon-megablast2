@@ -300,7 +300,10 @@ sheets are in memory order and mostly unnamed.
   frames (`$2FE2`, one tick each); on the second one a missile (`$4E50`, animation
   `$307E`, two ticks a frame) leaves from 11 lines above the pod. The missile climbs
   10 lines a tick, is tested with the box of its frame against the enemy list
-  (`$38C4`) and does 2 damage (`$7AEE`).
+  (`$38C4`) and does 2 damage (`$7AEE`). Unlike a shot, which retires itself when it
+  hits (`$60F0`), a missile is not used up: it damages one thing a tick for as long as
+  it is over it and flies on. Only a hit routine that destroys the shot (`$6210`) stops
+  it.
 * When play resumes after a lost life the weapons are fitted again from the list saved
   at the restart point (`$755E`), so anything collected after that point is lost.
 * Weapons are objects in seven slots at `$C66`; the standard gun and the rear shot have
@@ -348,26 +351,43 @@ sheets are in memory order and mostly unnamed.
   up. Touching a part costs the ship energy like any enemy.
 * Objects of types `$B8`/`$BC` bracket each worm in the list; they are bookkeeping only.
 
-### End of level 1 (found, not ported)
+### Level 1's end creature
 
-* The end creature is made when the level starts (`$508A8`): type `$50`, update `$505AA`,
-  draw `$5081A`, hit `$503DA`, fixed at level line `$10`, energy from level word `$58`
-  (30), flag `$DA1`. Its parts update at `$50478`. Types `$50`/`$54` are not hurt by
-  ramming or by the zapper.
-* When it dies, `$E7E` releases bonus items (`$CA4` of them), `$E84` the explosions, and
-  `$A07` marks the level complete.
-* Its update does nothing until the scroll reaches `$1C0`. Then, once, it makes a chain
-  of eight objects (types `$FC`, the last `$100`; update `$50478`, hit `$F3E`, frame
-  `$5405A`), and from then on keeps the back limit at `$1C0` at least. Its own box is
-  x `$80..$C8`, 80 lines high from 4 lines below its top.
-* The fight starts when the scroll reaches `$30`: counter `$28` runs 1..99 (word `$54`
-  opens up to 11, sound `$1A`) and then -40..-1 (`$54` closes again). The creature
-  moves along the level one line a tick between lines `$10` and `$1E0`: down for 50
-  ticks, still for 60, back up to `$10`, still for 170. Three sway values for the chain
-  are worked out from the tick count `$CDC` (`$2C`, `$4E`, `$52`).
-* Drawing (`$5081A`): a block of 5 x 6 tiles from the table at `$509EE` at x `$38`, and
-  one of four frames at (`$98`, top + `$42`); four of the table's words are swapped
-  every four ticks to animate it.
+* Made when the level starts (`$508A8`): object type `$50`, update `$505AA`, draw
+  `$5081A`, hit `$503DA`, top at level line `$10`, energy from level word `$58` (30).
+  The level's start routine is not run again after a lost life (`$7586`), so the
+  creature keeps its state.
+* **Picture** (`$5081A`, while the scroll is below `$280`): a block of 6 x 7 map-format
+  tile words from the table at `$509EE`, drawn at x 112 by the tile routine `$21AC`,
+  and one of four frames (`$50866`) at (152, top + 66). `$D71` picks the frame; it gains
+  30 minus the creature's energy every tick, so the spot beats faster as it weakens.
+  Every four ticks two rows of four words in the table are swapped for one of three
+  pictures (`$50A42`, `$50A52`, `$50A62`, in the order 0 1 2 1).
+* **Waking** (`$505AA`): nothing happens until the scroll reaches `$1C0`. Then, once, an
+  arm of eight objects is made (types `$FC`, the last `$100`; update `$50478`, hit
+  `$6210`, frame `$5405A`), flag `$DA1` is set, and from then on the back limit is kept
+  at `$1C0` at least.
+* **Fight**: starts when the scroll reaches `$30`; before that the creature has no box.
+  Counter `$28` runs 1..99 while word `$54` grows to 11, then -40..-1 while it shrinks
+  to 0. The creature moves one line a tick: still for 171 ticks, down for 51, still for
+  61, up for 51 (`$2E`, `$30`). Its box is x 128..200, top + 4..top + 84.
+* **Arm** (`$50478`): each part takes the place, heading, turn and turn change of the one
+  before it and then goes on `$54` lines along that curve through the ordinary path
+  code (`$9AEC`); the first starts at (160, top + 96) with the heading, turn and turn
+  change the creature worked out from the tick count `$CDC` the tick before (`$2C`: 32
+  to 95 and back; `$4E`, `$52`). So the arm grows out of the mouth, sways and is drawn
+  back in. With `$54` at 0 the parts have no box. The last part faces the ship (frames
+  at `$5058A`) and, with the arm fully out, adds 15 to a byte every tick; on overflow
+  it fires at the ship at speed 4 (animation `$4F4B0`). The parts cannot be hurt: their
+  hit routine only destroys the shot.
+* **Hits** (`$503DA`): a shot that meets the box is used up, but it only counts if it
+  also meets x 152..167, top + 68..top + 82. Ramming and the zapper do not hurt it.
+* **End**: at energy 0 the whole enemy list is dropped (`$F14`), nine small and nine
+  big credit bubbles appear at random places (`$E7E` -> `$2996`; `$CA4` counts them),
+  twenty explosions go off across the screen (`$E84` -> `$4A98`) and `$A07` is set.
+  When the last bubble has been collected or has dropped away, `$A6C` is set (`$4EE6`):
+  the main loop opens the shop, with at least level word `$3C` + 400 in cash, and then
+  loads the next level (`$7DCE`), keeping score, lives, cash and weapons.
 
 ### Fixed creatures and restart points
 

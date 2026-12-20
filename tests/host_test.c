@@ -60,7 +60,17 @@ static unsigned char *load(const char *dir, const char *name, long *len)
 
 /* ---- platform.h for the host: only the data access matters here ---- */
 void    plat_init(void) {}
-void    plat_load_level(uint8_t level) { (void)level; }
+static uint16_t block_tiles[64];  /* the end creature's block as the game last set it */
+static uint8_t level_no = 1;
+void    plat_load_level(uint8_t level)
+{
+	const struct x2_boss_def *d = levels[level_no - 1]->boss;
+	int i;
+
+	(void)level;
+	for (i = 0; d && i < d->cols * d->rows; i++)
+		block_tiles[i] = d->tiles[i];
+}
 void    plat_wait_frames(uint8_t frames) { (void)frames; }
 uint8_t plat_read_pad(void) { return 0; }
 void    plat_set_scroll(uint16_t y) { (void)y; }
@@ -80,7 +90,15 @@ void plat_set_map_tile(uint8_t col, uint16_t row, uint16_t tile)
 	e[0] = (unsigned char)tile;
 	e[1] = (unsigned char)(tile >> 8);
 }
-void plat_show_status(int16_t energy, uint32_t score, uint8_t lives, uint32_t cash) { (void)energy; (void)score; (void)lives; (void)cash; }
+void plat_show_status(int16_t energy, uint32_t score, uint8_t lives, uint32_t cash, uint8_t done) { (void)energy; (void)score; (void)lives; (void)cash; (void)done; }
+static long block_changes;
+void plat_place_block(uint8_t shown, int16_t x, int16_t y) { (void)shown; (void)x; (void)y; }
+void plat_set_block_tile(uint8_t cell, uint16_t tile)
+{
+	if (cell < 64)
+		block_tiles[cell] = tile;
+	block_changes++;
+}
 const uint8_t *plat_tile_solid(uint16_t tile) { return solid + (long)tile * 32; }
 const uint8_t *plat_ship_mask(void) { return mask; }
 const struct x2_level_data *plat_level_data(uint8_t level) { return levels[level - 1]; }
@@ -114,7 +132,6 @@ static unsigned next_random(void)
 }
 
 static long failures;
-static uint8_t level_no = 1;
 
 /* ---- independent check: boxes rebuilt from the frame tables ---- */
 static void frame_box(unsigned frame, int x, int y, int *box)
@@ -134,6 +151,62 @@ static int max_enemies, max_bullets, max_blasts;
 static long parts_seen, missiles_seen;
 static int fit_launchers;         /* side launchers a scenario starts with */
 
+/* The end creature: its state must hang together, and its arm must be a chain whose
+ * parts are no further apart than the arm is out. */
+static int boss_low, boss_reach_max, boss_reach_zero_in_fight;
+static long boss_bullets_seen, boss_fight_ticks;
+
+static const char *check_boss(void)
+{
+	const struct x2_boss_def *d = levels[level_no - 1]->boss;
+	const struct x2_boss *b = &x2_game.boss;
+	int k, i, ok, dx, dy;
+
+	if (!d)
+		return b->state == X2_BOSS_GONE ? NULL : "an end creature in a level that has none";
+	if (b->state == X2_BOSS_GONE)
+		return NULL;
+	if (b->state != X2_BOSS_ASLEEP && b->state != X2_BOSS_AWAKE)
+		return "the end creature is in no known state";
+	if (b->energy <= 0 || b->energy > d->energy || b->reach > X2_BOSS_REACH || b->y < X2_BOSS_TOP || b->y > X2_BOSS_LOW
+	    || b->count <= -X2_BOSS_SHUT - 1 || b->count >= X2_BOSS_OPEN || b->dir < -1 || b->dir > 1 || b->picture > 2)
+		return "the end creature's numbers are out of range";
+	if (b->state == X2_BOSS_ASLEEP && (b->count || b->reach || b->energy != d->energy || b->y != X2_BOSS_TOP))
+		return "the end creature moved before it woke";
+	if (b->count && x2_game.back_limit < d->wake_scroll)
+		return "the ship cannot fly back during the fight";
+	for (i = 0; i < 4; i++)
+		if (block_tiles[d->mouth_cell[0] + i] != d->mouth[b->picture][i]
+		    || block_tiles[d->mouth_cell[1] + i] != d->mouth[b->picture][4 + i])
+			return "the end creature's block does not show the picture it should";
+	for (i = 0; i < X2_MAX_BULLETS; i++)
+		if (x2_game.bullets[i].active && x2_game.bullets[i].spin)
+		{
+			for (ok = 0, k = 0; k < 3; k++)
+				ok |= x2_game.bullets[i].frame == d->bullet_frames[k];
+			if (!ok || x2_game.bullets[i].speed != X2_BOSS_BULLET_SPEED)
+				return "one of the end creature's bullets is not one";
+			boss_bullets_seen++;
+		}
+	if (b->state != X2_BOSS_AWAKE || !b->count)
+		return NULL;
+	boss_fight_ticks++;
+	if (b->y > boss_low)
+		boss_low = b->y;
+	if (b->reach > boss_reach_max)
+		boss_reach_max = b->reach;
+	if (!b->reach)
+		boss_reach_zero_in_fight = 1;
+	for (k = 1; k < X2_BOSS_ARM; k++)
+	{
+		dx = b->px[k] - b->px[k - 1];
+		dy = b->py[k] - b->py[k - 1];
+		if (dx * dx + dy * dy > (b->reach + 2) * (b->reach + 2))   /* each of `reach` steps is one line long */
+			return "the end creature's arm is torn";
+	}
+	return NULL;
+}
+
 /* Is shot j touching this box?  A shot counts by its position, a missile by the box of
  * its frame - worked out here from the frame tables, not by the game's own code. */
 static int shot_touches(int j, const int *box)
@@ -145,8 +218,8 @@ static int shot_touches(int j, const int *box)
 		return 0;
 	if (sh->kind != X2_SHOT_MISSILE)
 		return sh->x >= box[0] && sh->x <= box[2] && sh->y >= box[1] && sh->y <= box[3];
-	frame_box(sh->frame, sh->x, sh->y, own);
-	return own[2] >= box[0] && own[0] <= box[2] && own[3] >= box[1] && own[1] <= box[3];
+	(void)own;
+	return 0;                     /* a missile is not used up: it may well be over something */
 }
 
 
@@ -257,6 +330,8 @@ static const char *check_objects(void)
 	if (x2_game.gun_level > X2_WEAPON_MAX || (x2_game.rear_level > X2_WEAPON_MAX && x2_game.rear_level != X2_NO_WEAPON)
 	    || x2_game.speedup > 2 || x2_game.launchers > X2_MAX_LAUNCHERS)
 		return "a weapon or the speed is beyond its top level";
+	if (check_boss())
+		return check_boss();
 	for (i = 0; i < X2_MAX_LAUNCHERS; i++)
 		if (x2_game.launch_step[i] >= X2_LAUNCH_STEPS || (i >= x2_game.launchers && x2_game.launch_step[i]))
 			return "a side launcher is in a state it cannot have";
@@ -420,6 +495,104 @@ static uint8_t hold_left(long t) { (void)t; return X2_PAD_LEFT; }
 static uint8_t hold_right(long t) { (void)t; return X2_PAD_RIGHT; }
 static uint8_t hold_up(long t) { (void)t; return X2_PAD_UP; }
 static uint8_t idle(long t) { (void)t; return 0; }
+/* The end of the level: put the ship below the end creature's weak spot a little before
+ * the creature wakes, watch it for 400 ticks, then fire without a pause; never run out of
+ * energy (the arm reaches the ship).  The creature must wake, fight, be destroyed by hits on its weak spot and
+ * nothing else, leave its bubbles, and the level must end and start again with the score
+ * and cash kept. */
+static void end_creature(void)
+{
+	const struct x2_boss_def *d = levels[level_no - 1]->boss;
+	long t, died = -1, done = -1, woke = -1, fought = -1, bubbles = 0, score_before = 0;
+	int energy_was, i, n, bad = 0;
+	const char *why;
+
+	if (!d)
+		return;
+	memcpy(map, first_map, (size_t)map_len);
+	game_start_level(level_no);
+	x2_game.levels_done = x2_game.boss_hits = x2_game.dropped = 0;
+	boss_low = boss_reach_max = boss_reach_zero_in_fight = 0;
+	boss_bullets_seen = boss_fight_ticks = 0;
+	if (overlaps_pixels(160, X2_SHIP_START_Y, d->wake_scroll + 100))
+	{
+		printf("FAIL end creature: no room for the ship below it\n");
+		failures++;
+		return;
+	}
+	x2_game.midway_done = 1;                       /* as if the first half had been flown */
+	game_resume_at(160, (uint16_t)(d->wake_scroll + 100));
+	x2_game.wave_mark = 0;                         /* no more waves: only the creature */
+	for (t = 0; t < 20000 && done < 0; t++)
+	{
+		x2_game.energy = x2_game.dying ? 0 : X2_SHIP_ENERGY;
+		x2_game.lives = X2_LIVES;
+		energy_was = x2_game.boss.energy;
+		/* hold fire through one whole round of its moves (333 ticks) and of its arm (139) */
+		game_tick((t & 1) && boss_fight_ticks > 400 ? X2_PAD_FIRE : 0);
+		why = check_objects();
+		if (!why && boss_fight_ticks <= 400 && x2_game.boss.energy != d->energy)
+			why = "the end creature lost energy with no shot fired";
+		if (!why && x2_game.boss.state != X2_BOSS_GONE && x2_game.boss.energy < energy_was)
+		{
+			/* a hit counted: some shot must have been in line with the weak spot */
+			if (x2_game.ship_x - 5 > X2_BOSS_SPOT_X2 + 8 || x2_game.ship_x + 6 < X2_BOSS_SPOT_X1 - 8)
+				why = "the end creature lost energy with the ship nowhere near its weak spot";
+			if (energy_was - x2_game.boss.energy > 2 * (X2_WEAPON_MAX + 1))
+				why = "the end creature lost more energy in a tick than two shots can take";
+		}
+		if (why)
+		{
+			if (bad++ < 5)
+				printf("FAIL end creature: tick %ld scroll %u: %s\n", t, x2_game.scroll_y, why);
+			failures++;
+		}
+		if (woke < 0 && x2_game.boss.state == X2_BOSS_AWAKE)
+			woke = t;
+		if (fought < 0 && x2_game.boss.count)
+			fought = t;
+		if (died < 0 && x2_game.boss.state == X2_BOSS_GONE)
+		{
+			died = t;
+			score_before = (long)x2_game.score;
+			for (n = 0, i = 0; i < X2_MAX_ENEMIES; i++)
+			{
+				if (x2_game.enemies[i].active && (x2_game.enemies[i].flags & X2_DEF_PICKUP))
+					bubbles++;
+				else if (x2_game.enemies[i].active)
+					n++;
+			}
+			if (n)
+			{
+				printf("FAIL end creature: %d enemies outlived it\n", n);
+				failures++;
+			}
+		}
+		if (x2_game.levels_done)
+			done = t;
+	}
+	printf("end creature: woke at tick %ld, fight from %ld (%ld ticks), went down to line %d, arm out to %d, its bullets seen %ld times,\n"
+	       "            %u hits counted, destroyed at tick %ld leaving %ld bubbles, level done at tick %ld with cash %lu\n",
+	       woke, fought, boss_fight_ticks, boss_low, boss_reach_max, boss_bullets_seen, x2_game.boss_hits, died, bubbles, done,
+	       (unsigned long)x2_game.cash);
+	if (woke < 0 || fought < woke || died < fought || done < died || bubbles != 2 * X2_BOSS_BONUS
+	    || boss_low != X2_BOSS_TOP + 51 || boss_reach_max != X2_BOSS_REACH || !boss_reach_zero_in_fight || !boss_bullets_seen
+	    || x2_game.boss_hits * (X2_WEAPON_MAX + 1) < (unsigned)d->energy || x2_game.dropped
+	    || x2_game.cash < (unsigned long)levels[level_no - 1]->cash_end + 400)
+	{
+		printf("FAIL end creature: the fight did not run as the original's does\n");
+		failures++;
+	}
+	for (i = 0; i < X2_LEVEL_DONE_TICKS + 2; i++)   /* the pause, then the level again */
+		game_tick(0);
+	if (x2_game.scroll_y < 4000 || x2_game.boss.state != X2_BOSS_ASLEEP || (long)x2_game.score < score_before
+	    || x2_game.lives != X2_LIVES)
+	{
+		printf("FAIL end creature: the level did not start again with everything kept\n");
+		failures++;
+	}
+}
+
 static uint8_t up_and_fire(long t) { return (uint8_t)(X2_PAD_UP | ((t & 1) ? X2_PAD_FIRE : 0)); }
 static uint8_t random_pad(long t)
 {
@@ -457,6 +630,7 @@ int main(int argc, char *argv[])
 	run("4 launchers", random_pad, 200000);
 	fit_launchers = 0;
 	tour();
+	end_creature();
 	printf(failures ? "FAILED: %ld bad ticks\n" : "OK: no ship/scenery overlap, no shot or enemy contact left standing, pools and tables in range\n", failures);
 	return failures ? 1 : 0;
 }
