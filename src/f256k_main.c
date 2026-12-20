@@ -125,6 +125,11 @@ const uint8_t *plat_ship_mask(void)
 	return (const uint8_t *)x2_ship_mask;
 }
 
+uint16_t plat_ship_frame(int8_t bank)
+{
+	return x2_ship_frames[bank + 6];
+}
+
 void plat_show_sprite(uint8_t slot, uint16_t frame, int16_t x, int16_t y)
 {
 	const struct x2_frame *f;

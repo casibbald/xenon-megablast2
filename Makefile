@@ -36,4 +36,4 @@ check:
 test:
 	mkdir -p build
 	$(HOSTCC) -std=c99 -Wall -Wextra -pedantic -O2 -o build/host_test tests/host_test.c src/game.c
-	for n in 1 2 3 4 5; do echo "level $$n"; build/host_test extracted/assets/level$$n || exit 1; done
+	for n in 1 2 3 4 5; do echo "level $$n"; build/host_test extracted/assets/level$$n extracted/assets/common $$n || exit 1; done

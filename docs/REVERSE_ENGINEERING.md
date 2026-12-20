@@ -183,6 +183,30 @@ sheets are in memory order and mostly unnamed.
   `$88EA`, `$702C`, `$6F36`, `$1BD4`, `$7006`, `$4F024` (level hook), `$3E42` objects,
   `$6BA8`, `$6A1C`, `$3DC2`. Only the ones named here have been read.
 
+### Player ship (`$6734` handler, `$661C` movement, `$7B5A` scroll)
+
+* Input byte `$A00`: bit 0 up, 1 down, 2 left, 3 right.
+* Tilt `$CDE` runs -6..6: held left/right steps it by one per tick towards the limit
+  (first snapping to 0 if it was on the other side); released, it decays by one per tick.
+  The ship frame comes from the 13-entry table at `$6906` indexed by tilt (five distinct
+  frames).
+* Horizontal speed per tick is the tilt, or the full 6 while the direction is held,
+  halved with no speed-up, x1 with one, x1.5 with two (`$C9E`). X is clamped to 14..304.
+* Vertical speed is 3 + speed-ups per tick between y 16 and 176. Pushing up at the top
+  keeps the scroll at 1; pushing down at the bottom scrolls **backwards** at 1 until the
+  back limit `$CEA` is reached.
+* Scroll: position `$CD0` starts at `$1200` and counts down by the scroll speed `$CDA`
+  (standard `$CCC` = 1). A non-standard speed doubles after 35 consecutive ticks. The
+  back limit trails 16 pixels (`$CEE`) behind the scroll.
+* Every tick the handler records (scroll, x, y) in a 17-entry history at `$47C`. When the
+  silhouette test reports a hit, the tilt is cleared, the back limit is raised to
+  scroll + 16 and the ship is **rewound** through that history, one entry per tick, to
+  the same place in the level (scrolling back if that place is now below y 176). If 16
+  further steps do not free it, `$6536` destroys the ship.
+* Object contact (`$38C4`): damage 8, or 16 if the object's byte `$35` is set, through
+  `$65A4`; the ship is then drawn by the flashing blitter `$1594`. Object types `$50`
+  and `$54` are exempt.
+
 ### Collision
 
 * **Ship against the background** (`$387C`, called from the player handler `$6734`):

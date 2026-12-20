@@ -5,9 +5,6 @@
 
 #define X2_FRAMES_PER_TICK  4     /* original: 3 VBLs at 50 Hz; 4 at 60 Hz gives 15 ticks a second */
 #define X2_SHIP_SLOT        0
-#ifndef X2_SHIP_FRAME
-#define X2_SHIP_FRAME       0     /* overridden by the generated level header */
-#endif
 
 int main(int argc, char *argv[])
 {
@@ -19,7 +16,7 @@ int main(int argc, char *argv[])
 	{
 		game_tick(plat_read_pad());
 		plat_set_scroll(x2_game.scroll_y);
-		plat_show_sprite(X2_SHIP_SLOT, X2_SHIP_FRAME, x2_game.ship_x, x2_game.ship_y);
+		plat_show_sprite(X2_SHIP_SLOT, plat_ship_frame(x2_game.bank), x2_game.ship_x, x2_game.ship_y);
 		plat_wait_frames(X2_FRAMES_PER_TICK);
 	}
 }

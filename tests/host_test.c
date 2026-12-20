@@ -57,6 +57,7 @@ uint16_t plat_map_tile(uint8_t col, uint16_t row)
 }
 const uint8_t *plat_tile_solid(uint16_t tile) { return solid + (long)tile * 32; }
 const uint8_t *plat_ship_mask(void) { return mask; }
+uint16_t plat_ship_frame(int8_t bank) { (void)bank; return 0; }
 
 /* ---- independent check: silhouette bits against the tile pixels themselves ---- */
 static int overlaps_pixels(int x, int y, unsigned scroll_y)
@@ -86,13 +87,17 @@ static unsigned next_random(void)
 	return (unsigned)(rng >> 16) & 0x7fff;
 }
 
-static long failures, blocked_moves, held_scrolls, pushed;
+static long failures;
+static uint8_t level_no = 1;
 
 static void run(const char *name, uint8_t (*input)(long tick), long ticks)
 {
 	long t;
+	int min_x = 999, max_x = 0;
 
-	game_start_level(1);
+	x2_game.crushed = 0;
+	x2_game.rewinds = 0;
+	game_start_level(level_no);
 	if (overlaps_pixels(x2_game.ship_x, x2_game.ship_y, x2_game.scroll_y))
 	{
 		printf("FAIL %s: start position is inside scenery\n", name);
@@ -100,28 +105,25 @@ static void run(const char *name, uint8_t (*input)(long tick), long ticks)
 	}
 	for (t = 0; t < ticks; t++)
 	{
-		uint8_t pad = input(t);
-		int16_t ox = x2_game.ship_x, oy = x2_game.ship_y;
-		uint16_t os = x2_game.scroll_y;
-
-		game_tick(pad);
-		if ((pad & (X2_PAD_LEFT | X2_PAD_RIGHT)) && x2_game.ship_x == ox
-		    && ox > X2_SHIP_MIN_X && ox < X2_SHIP_MAX_X)
-			blocked_moves++;
-		if (os > 0 && x2_game.scroll_y == os)
-			held_scrolls++;
-		if (!(pad & (X2_PAD_UP | X2_PAD_DOWN)) && x2_game.ship_y > oy)
-			pushed++;
-		if (overlaps_pixels(x2_game.ship_x, x2_game.ship_y, x2_game.scroll_y))
+		game_tick(input(t));
+		if (x2_game.ship_x < min_x)
+			min_x = x2_game.ship_x;
+		if (x2_game.ship_x > max_x)
+			max_x = x2_game.ship_x;
+		/* As in the original, a vertical step may overshoot the limit by up to two
+		 * pixels for one tick before it is snapped back. */
+		if (x2_game.ship_x < X2_SHIP_MIN_X || x2_game.ship_x > X2_SHIP_MAX_X
+		    || x2_game.ship_y <= X2_SHIP_MIN_Y - X2_SHIP_STEP_Y || x2_game.ship_y >= X2_SHIP_MAX_Y + X2_SHIP_STEP_Y
+		    || overlaps_pixels(x2_game.ship_x, x2_game.ship_y, x2_game.scroll_y))
 		{
 			if (failures < 5)
-				printf("FAIL %s: tick %ld ship (%d,%d) scroll %u overlaps scenery\n", name, t,
+				printf("FAIL %s: tick %ld ship (%d,%d) scroll %u overlaps scenery or left the play area\n", name, t,
 				       x2_game.ship_x, x2_game.ship_y, x2_game.scroll_y);
 			failures++;
 		}
 	}
-	printf("%-12s %6ld ticks: ship (%3d,%3d) scroll %4u\n", name, ticks, x2_game.ship_x, x2_game.ship_y,
-	       x2_game.scroll_y);
+	printf("%-11s %6ld ticks: ship (%3d,%3d) x range %3d..%3d scroll %4u rewinds %5u crushed %u\n", name, ticks,
+	       x2_game.ship_x, x2_game.ship_y, min_x, max_x, x2_game.scroll_y, x2_game.rewinds, x2_game.crushed);
 }
 
 static uint8_t hold_left(long t) { (void)t; return X2_PAD_LEFT; }
@@ -146,13 +148,13 @@ int main(int argc, char *argv[])
 	map = load(level, "map_f256.bin", NULL);
 	solid = load(level, "solid.bin", NULL);
 	mask = load(common, "ship_mask.bin", NULL);
+	if (argc > 3)
+		level_no = (uint8_t)atoi(argv[3]);
 	run("idle", idle, 5000);
 	run("hold left", hold_left, 5000);
 	run("hold right", hold_right, 5000);
 	run("hold up", hold_up, 5000);
 	run("random", random_pad, 200000);
-	printf("sideways moves blocked by scenery: %ld, ticks the scroll waited: %ld, ticks the ship was pushed down: %ld\n",
-	       blocked_moves, held_scrolls, pushed);
-	printf(failures ? "FAILED: %ld overlaps\n" : "OK: the ship never overlapped a solid pixel\n", failures);
+	printf(failures ? "FAILED: %ld bad ticks\n" : "OK: the ship never overlapped a solid pixel or left the play area\n", failures);
 	return failures ? 1 : 0;
 }

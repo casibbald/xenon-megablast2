@@ -36,7 +36,8 @@ def main():
     for n in range(1, 6):
         with open(os.path.join(a.dir, "bin", f"level{n}_4f000.bin"), "rb") as fh:
             lv = export.export_level(fh.read(), os.path.join(out, f"level{n}"), n)
-        export.write_f256_header(os.path.join(a.src, f"gen_level{n}.h"), n, lv, size, main_index)
+        export.write_f256_header(os.path.join(a.src, f"gen_level{n}.h"), n, lv, size, main_index,
+                                 export.ship_frames(main_img, main_index))
         del lv["frame_index"]
         report.append(lv)
     with open(os.path.join(out, "report.json"), "w") as fh:

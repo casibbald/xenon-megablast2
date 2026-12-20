@@ -1,5 +1,6 @@
-/* Portable game core.  Implemented so far: the upward scroll through the 20 x 300 map
- * and the player ship with the original's background collision rule.
+/* Portable game core.  Implemented so far: the player ship's movement, the scroll it
+ * drives and its collision with the background, all following the original routines
+ * ($661C movement, $6734 player handler, $7B5A scroll, $387C/$3582 collision).
  *
  * Collision (original routines $387C / $3582): the ship's 32 x 25 silhouette, placed
  * 14 pixels up and left of the ship position, is ANDed against the solidity of the map
@@ -7,8 +8,11 @@
  * tiles (the plants and other growths on the walls) are solid wherever they have
  * pixels.  The ship may never overlap a solid pixel.
  *
- * Movement speed and the response to being squeezed by the scroll are provisional
- * until the player handler at $6734 has been read. */
+ * When the ship does hit something the original rewinds it along its last recorded
+ * positions (one step per tick, drawing the overlap meanwhile) and destroys it if 16
+ * steps are not enough.  The port does the same rewind but finishes it inside the tick,
+ * so an overlapping ship is never shown.  What happens after the ship is crushed is
+ * provisional: the level simply restarts. */
 #include "game.h"
 #include "platform.h"
 #include "x2_formats.h"
@@ -72,56 +76,186 @@ uint8_t game_ship_hits_background(int16_t x, int16_t y)
 
 void game_start_level(uint8_t level)
 {
+	uint8_t i;
+
 	plat_load_level(level);
-	x2_game.scroll_y = (X2_MAP_ROWS - X2_VIEW_ROWS) * X2_TILE_SIZE;
+	x2_game.level = level;
+	x2_game.scroll_y = X2_SCROLL_START;
+	x2_game.back_limit = X2_SCROLL_START - 1;
+	x2_game.scroll_speed = 0;
+	x2_game.boost_ticks = 0;
 	x2_game.ship_x = 160;
 	x2_game.ship_y = 160;
-}
-
-/* Move one pixel at a time so the ship stops flush against whatever blocks it, and
- * move each axis on its own so it can slide along a wall. */
-static void move_ship(uint8_t pad)
-{
-	uint8_t i;
-	int16_t n;
-
-	for (i = 0; i < X2_SHIP_SPEED; i++)
+	x2_game.bank = 0;
+	x2_game.speedup = 0;
+	for (i = 0; i < X2_HISTORY; i++)
 	{
-		n = x2_game.ship_x;
-		if ((pad & X2_PAD_LEFT) && n > X2_SHIP_MIN_X)
-			n--;
-		if ((pad & X2_PAD_RIGHT) && n < X2_SHIP_MAX_X)
-			n++;
-		if (n != x2_game.ship_x && !game_ship_hits_background(n, x2_game.ship_y))
-			x2_game.ship_x = n;
-		n = x2_game.ship_y;
-		if ((pad & X2_PAD_UP) && n > X2_SHIP_MIN_Y)
-			n--;
-		if ((pad & X2_PAD_DOWN) && n < X2_SHIP_MAX_Y)
-			n++;
-		if (n != x2_game.ship_y && !game_ship_hits_background(x2_game.ship_x, n))
-			x2_game.ship_y = n;
+		x2_game.history[i].scroll = x2_game.scroll_y;
+		x2_game.history[i].x = x2_game.ship_x;
+		x2_game.history[i].y = x2_game.ship_y;
 	}
 }
 
-/* The map moves down one pixel.  If that would put scenery into the ship, the ship is
- * carried down with it; if it cannot be (bottom of the play area, or more scenery
- * below), the scroll waits. */
-static void scroll_level(void)
+/* The original halves with ASR, which rounds toward minus infinity. */
+static int16_t half(int16_t v)
 {
-	if (x2_game.scroll_y == 0)
-		return;
-	x2_game.scroll_y--;
-	if (!game_ship_hits_background(x2_game.ship_x, x2_game.ship_y))
-		return;
-	if (x2_game.ship_y < X2_SHIP_MAX_Y && !game_ship_hits_background(x2_game.ship_x, x2_game.ship_y + 1))
-		x2_game.ship_y++;
+	return v >= 0 ? v / 2 : -((1 - v) / 2);
+}
+
+/* $661C: tilt, vertical and horizontal movement, and the scroll speed for this tick. */
+static void move_ship(uint8_t pad)
+{
+	int16_t dx;
+
+	if (pad & X2_PAD_LEFT)
+	{
+		if (x2_game.bank > 0)
+			x2_game.bank = 0;
+		if (x2_game.bank > -X2_BANK_MAX)
+			x2_game.bank--;
+	}
+	else if (pad & X2_PAD_RIGHT)
+	{
+		if (x2_game.bank < 0)
+			x2_game.bank = 0;
+		if (x2_game.bank < X2_BANK_MAX)
+			x2_game.bank++;
+	}
+	else if (x2_game.bank > 0)
+		x2_game.bank--;
+	else if (x2_game.bank < 0)
+		x2_game.bank++;
+
+	x2_game.scroll_speed = X2_SCROLL_BASE;
+	if (pad & X2_PAD_UP)
+	{
+		if (x2_game.ship_y > X2_SHIP_MIN_Y)
+			x2_game.ship_y -= X2_SHIP_STEP_Y + x2_game.speedup;
+		else
+		{
+			x2_game.ship_y = X2_SHIP_MIN_Y;
+			x2_game.scroll_speed = 1;
+		}
+	}
+	else if (pad & X2_PAD_DOWN)
+	{
+		if (x2_game.ship_y < X2_SHIP_MAX_Y)
+			x2_game.ship_y += X2_SHIP_STEP_Y + x2_game.speedup;
+		else if (x2_game.scroll_y != x2_game.back_limit)
+		{
+			x2_game.scroll_speed = -1;         /* pushing down at the bottom scrolls back */
+			x2_game.ship_y = X2_SHIP_MAX_Y;
+		}
+	}
+
+	dx = x2_game.bank;
+	if (dx > 0 && (pad & X2_PAD_RIGHT))
+		dx = X2_BANK_MAX;
+	else if (dx < 0 && (pad & X2_PAD_LEFT))
+		dx = -X2_BANK_MAX;
+	if (x2_game.speedup == 0)
+		dx = half(dx);
+	else if (x2_game.speedup >= 2)
+		dx += half(dx);
+	x2_game.ship_x += dx;
+	if (x2_game.ship_x < X2_SHIP_MIN_X)
+		x2_game.ship_x = X2_SHIP_MIN_X;
+	if (x2_game.ship_x > X2_SHIP_MAX_X)
+		x2_game.ship_x = X2_SHIP_MAX_X;
+}
+
+static void remember_position(void)
+{
+	uint8_t i;
+
+	for (i = X2_HISTORY - 1; i > 0; i--)
+		x2_game.history[i] = x2_game.history[i - 1];
+	x2_game.history[0].scroll = x2_game.scroll_y;
+	x2_game.history[0].x = x2_game.ship_x;
+	x2_game.history[0].y = x2_game.ship_y;
+}
+
+/* Scroll by `speed` pixels inside [0, back_limit] and let the back limit trail behind. */
+static void scroll_by(int16_t speed, uint8_t pad)
+{
+	int16_t was = (int16_t)x2_game.scroll_y;
+	int16_t now = was - speed;
+	int16_t limit;
+
+	if (now < 0)
+		now = 0;
+	if (now > (int16_t)x2_game.back_limit)
+		now = (int16_t)x2_game.back_limit;
+	x2_game.scroll_y = (uint16_t)now;
+	limit = now;
+	if (!(was == (int16_t)x2_game.back_limit && (pad & X2_PAD_DOWN)))
+		limit += X2_BACK_ROOM;
+	if (limit <= (int16_t)x2_game.back_limit)
+		x2_game.back_limit = (uint16_t)limit;
+}
+
+/* $7B5A: a scroll speed other than the standard one doubles after 35 ticks in a row. */
+static void scroll_level(uint8_t pad)
+{
+	if (x2_game.scroll_speed != X2_SCROLL_BASE)
+	{
+		if (++x2_game.boost_ticks >= X2_BOOST_TICKS)
+			x2_game.scroll_speed *= 2;
+	}
 	else
-		x2_game.scroll_y++;
+		x2_game.boost_ticks = 0;
+	scroll_by(x2_game.scroll_speed, pad);
+}
+
+/* $681C: put the ship back where it was one recorded step ago (same place in the level),
+ * scrolling back if that place is now below the play area. */
+static void rewind_step(uint8_t pad)
+{
+	int16_t y, extra = 0;
+	uint8_t i;
+
+	y = (int16_t)(x2_game.history[1].scroll - x2_game.scroll_y) + x2_game.history[1].y;
+	x2_game.ship_x = x2_game.history[1].x;
+	if (y > X2_SHIP_MAX_Y)
+	{
+		extra = X2_SHIP_MAX_Y - y;             /* negative: scroll back by the excess */
+		y = X2_SHIP_MAX_Y;
+	}
+	else if (y < X2_SHIP_MIN_Y)
+	{
+		extra = X2_SHIP_MIN_Y - y;
+		y = X2_SHIP_MIN_Y;
+	}
+	x2_game.ship_y = y;
+	for (i = 0; i + 1 < X2_HISTORY; i++)
+		x2_game.history[i] = x2_game.history[i + 1];
+	if (extra)
+		scroll_by(extra, pad);
+	x2_game.rewinds++;
 }
 
 void game_tick(uint8_t pad)
 {
+	uint8_t steps = 0;
+
 	move_ship(pad);
-	scroll_level();
+	remember_position();
+	scroll_level(pad);
+	while (game_ship_hits_background(x2_game.ship_x, x2_game.ship_y))
+	{
+		if (steps == 0)
+		{
+			x2_game.bank = 0;
+			if ((uint16_t)(x2_game.scroll_y + X2_BACK_ROOM) > x2_game.back_limit)
+				x2_game.back_limit = x2_game.scroll_y + X2_BACK_ROOM;
+		}
+		if (steps == X2_HISTORY - 1)
+		{
+			x2_game.crushed++;                 /* $6536 in the original; provisional here */
+			game_start_level(x2_game.level);
+			return;
+		}
+		rewind_step(pad);
+		steps++;
+	}
 }

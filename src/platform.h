@@ -23,5 +23,6 @@ void    plat_hide_sprite(uint8_t slot);
 uint16_t       plat_map_tile(uint8_t col, uint16_t row);  /* tile id of a map cell, 0 = empty */
 const uint8_t *plat_tile_solid(uint16_t tile);            /* 16 rows x 2 bytes, bit 15 = left pixel, 1 = solid */
 const uint8_t *plat_ship_mask(void);                      /* X2_SHIP_MASK_ROWS x 4 bytes, bit 31 = left pixel */
+uint16_t       plat_ship_frame(int8_t bank);              /* sprite frame for a tilt of -6..6 */
 
 #endif

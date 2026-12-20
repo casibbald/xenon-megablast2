@@ -44,7 +44,8 @@ at $010000, map at $028000, level sprites at $02C000, common sprites at $04C000,
 address $0200). In the Foenijs web emulator
 (https://www.white-flame.com/foenijs/, F256K model) it shows the level 1 map with the
 right colours, scrolls it at one pixel per tick (15 ticks a second), draws the player
-ship and stops it at the walls. Keyboard and
+ship with its tilt frames, moves it with the original's speeds and rewinds it out of
+the walls. Keyboard and
 joystick input are untested, and it has not run on real hardware.
 
 Two f256lib-oscar64 helpers are avoided because they did not work in that emulator:
@@ -84,6 +85,8 @@ three frames exceed one sprite cell). The tile-set field of a map entry is bit 8
   creatures. Background (walls and wall growths): done in `src/game.c` with the
   original's own mask rule, and checked by `make test` on all five level maps.
   Creatures are objects; they get the original's bounding-box test once objects exist.
+  One deliberate difference from the original: it shows the ship overlapping scenery for
+  a tick before rewinding it, the port finishes the rewind inside the tick.
 
 ## Sharing logic between C and Rust
 
