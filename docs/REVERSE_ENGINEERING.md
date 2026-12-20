@@ -356,6 +356,18 @@ sheets are in memory order and mostly unnamed.
   ramming or by the zapper.
 * When it dies, `$E7E` releases bonus items (`$CA4` of them), `$E84` the explosions, and
   `$A07` marks the level complete.
+* Its update does nothing until the scroll reaches `$1C0`. Then, once, it makes a chain
+  of eight objects (types `$FC`, the last `$100`; update `$50478`, hit `$F3E`, frame
+  `$5405A`), and from then on keeps the back limit at `$1C0` at least. Its own box is
+  x `$80..$C8`, 80 lines high from 4 lines below its top.
+* The fight starts when the scroll reaches `$30`: counter `$28` runs 1..99 (word `$54`
+  opens up to 11, sound `$1A`) and then -40..-1 (`$54` closes again). The creature
+  moves along the level one line a tick between lines `$10` and `$1E0`: down for 50
+  ticks, still for 60, back up to `$10`, still for 170. Three sway values for the chain
+  are worked out from the tick count `$CDC` (`$2C`, `$4E`, `$52`).
+* Drawing (`$5081A`): a block of 5 x 6 tiles from the table at `$509EE` at x `$38`, and
+  one of four frames at (`$98`, top + `$42`); four of the table's words are swapped
+  every four ticks to animate it.
 
 ### Fixed creatures and restart points
 
