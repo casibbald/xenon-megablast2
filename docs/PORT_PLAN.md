@@ -99,6 +99,38 @@ past it (the machine resets instead of starting). The program no longer reaches 
 `tools/pgz_split.py` still cuts such a segment in two if it ever does, and `make f256k`
 runs it.
 
+### One build for the F256 Jr, K, Jr2 and K2
+
+The four machines differ in memory and processor, but they share the part this port
+uses (Foenix wiki "Memory Management" and "Hardware" pages; Foenijs models all four):
+
+| | F256 Jr | F256K | Jr2 | K2 (the machine here) |
+| --- | --- | --- | --- | --- |
+| Processor | 65C02 (65816 optional) | 65C02 (65816 optional) | 65816 | 65816 |
+| RAM | 512 KB | 512 KB | 2 MB SRAM | 2 MB SRAM, 128 MB DDR3 |
+| Flash | 512 KB | 512 KB | 512 KB | 512 KB per core |
+| Expansion slot | 256 KB RAM or flash | 256 KB RAM or flash | 256 KB RAM or flash | 256 KB RAM or flash |
+| SD card slots | 1 | 1 | 2 | 2 |
+| Machine id at `$D6A7` | `$02` | `$12` | `$22` | `$11` |
+
+* Common to all, with the "classic MMU" core: eight 8 KB slots, RAM at blocks `$00`-`$3F`,
+  flash at `$40`-`$7F`, the expansion slot at `$80`-`$9F`. The port's memory map (program
+  in slots 0-4, tables through slot 5 from blocks `$25` and `$3D`, video data below
+  512 KB) stays inside that, so it needs no change from one machine to another.
+* The program is plain 6502 code: the build contains no 65C02-only instruction, so it
+  runs the same on the 65C02 and on the 65816 (which starts in 6502 emulation mode).
+* Tried: the same `build/xenon2.pgz` starts and plays in Foenijs set to each of the four
+  models. On the real machines only the K2 is to hand.
+* What the bigger machines add is not needed and is not used: the K2's RAM above 512 KB
+  is beyond what an 8-bit block number can name (Foenijs puts it at `$20:0000`,
+  `$40:0000` and `$60:0000`, reachable only by a 65816 addressing 24 bits; whether the
+  video chip can show data kept there has not been found in the documentation), and the
+  wiki lists DDR3 support as planned. Using either would mean a K2-only build.
+* So the rule for staying on every machine: nothing outside blocks `$00`-`$3F` unless it
+  is optional, and the one optional extra worth having is the 256 KB RAM cartridge,
+  which every model takes.
+* The K2 wants 12 V, 2 A on a 2.5 mm barrel plug (wiki "Hardware" page).
+
 ### SD card and the RAM cartridge
 
 What the documentation says (FoenixRetro `Documentation/f256`, `F256_MicroKernel/docs`,
