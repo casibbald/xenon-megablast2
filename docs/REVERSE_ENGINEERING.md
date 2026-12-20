@@ -276,7 +276,45 @@ sheets are in memory order and mostly unnamed.
   enemy's box (the four words in front of a sprite frame, placed by `$3D58`). Touching
   costs 8 energy, 16 for a big enemy, out of `$27` (39), and hits the enemy with `$7F`.
 * Not decoded yet: level routines used by a few wave types (level 3 types 3 and 4,
-  level 5 type 7), what a capsule releases and the bonus bubbles.
+  level 5 type 7).
+
+### Capsules, things to collect, weapons
+
+* A capsule (wave type 0) opens on any hit (`$3EEC`): it is replaced by a pick-up whose
+  object type and animation come from the 19-entry table at `$3F96`, indexed by the
+  speed word of the capsule's wave entry.
+* The pick-up (`$4EA0`) heads for the middle of the screen (160, 100) at 2 pixels a
+  tick, re-aiming every 8 ticks; within 20 pixels of it, it circles for 34 ticks, then
+  drops off the bottom. Touching it with the ship collects it.
+* Effects, by index (table `$5040`): 0 speed-up (`$C9E`, at most 2); 2 / 3 energy +20 /
+  +40; 4 rear shot (`$5A3C`, weapon `$44`, one shot straight back per press, or one
+  level more if already fitted); 6 one level more for the weakest weapon that is not at
+  its top level (`$5126`); 18 zapper - everything in the enemy list is hit with `$7F`
+  (`$5190`). Level 1 also has one index 7 (side launcher `$34`, routine `$4902`, not
+  ported). The other levels use 3, 5, 13 and 16 as well.
+* Weapons are objects in seven slots at `$C66`; the standard gun and the rear shot have
+  levels 0-2 (`$42`, top level in `$32`). A shot's damage is its weapon's level + 1 and
+  its picture comes from the table at `$2FBE` (three per weapon).
+* **Credit bubbles**: each wave is registered in an 8-entry table (`$43C`) with its
+  object count. Destroying an object counts it down (`$628E`); the last one leaves a
+  bubble - the same pick-up object - worth 50 credits, or 100 for a wave of big
+  enemies. A wave that lets one object fly off is struck from the table. Credits are
+  `$C9A`.
+* A restart point also records the credits and each weapon slot's level (`$3D96`); they
+  are put back when play resumes there (`$755E`, `$75D8`).
+
+### Level 1's own routine, and the shop
+
+* Hook `$24` of level 1 (`$4FA06`) runs every tick. While the scroll is between `$A40`
+  and `$D10` the back limit is kept at `$D10` at least, so the ship can fly back through
+  that whole stretch - an arena. In it the level opens sixteen map cells (table `$4FAA2`)
+  and releases objects of its own (`$50050`, `$503B4`); not decoded yet.
+* When the ship passes `$A80` in the level, the hook sets `$A6C` and moves the scroll to
+  `$9C0`. `$A6C` makes the main loop (`$7CF8`) open the shop (`$10520`) after topping
+  the credits up to a least amount (header `$3E` mid-level, `$3C` at the end of the
+  level). The shop is not decoded.
+* After the last life (`$7C7C`) the original shows its game-over and continue screens
+  (three continues, `$CF0`); not decoded.
 
 ### Fixed creatures and restart points
 

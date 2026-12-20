@@ -23,7 +23,8 @@ assets:
 f256k: $(PGZ)
 $(PGZ): src/f256k_main.c src/main.c src/game.c src/game.h src/platform.h src/x2_formats.h src/gen_level1.h src/gen_data1.h src/gen_common.h
 	mkdir -p build
-	$(OSCAR64) -tm=f256k -n -i=$(F256LIB) -o=$@ $<
+	$(OSCAR64) -tm=f256k -n -i=$(F256LIB) -o=build/xenon2.raw.pgz $<
+	python3 tools/pgz_split.py build/xenon2.raw.pgz $@
 
 upload: $(PGZ)
 	python3 third_party/FoenixMgr/FoenixMgr/fnxmgr.py --port $(PORT) --run-pgz $(PGZ)

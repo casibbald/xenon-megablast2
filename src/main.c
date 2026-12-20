@@ -22,7 +22,7 @@ static void draw_objects(void)
 		plat_hide_sprite(X2_SHIP_SLOT);
 	for (i = 0; i < X2_MAX_SHOTS; i++)
 		if (x2_game.shots[i].active)
-			plat_show_sprite(X2_SHOT_SLOT + i, game_shot_frame(), x2_game.shots[i].x, x2_game.shots[i].y);
+			plat_show_sprite(X2_SHOT_SLOT + i, x2_game.shots[i].frame, x2_game.shots[i].x, x2_game.shots[i].y);
 		else
 			plat_hide_sprite(X2_SHOT_SLOT + i);
 	for (i = 0; i < X2_MAX_ENEMIES; i++)
@@ -53,7 +53,7 @@ int main(int argc, char *argv[])
 		game_tick(plat_read_pad());
 		plat_set_scroll(x2_game.scroll_y);
 		draw_objects();
-		plat_show_status(x2_game.energy, x2_game.score, x2_game.lives);
+		plat_show_status(x2_game.energy, x2_game.score, x2_game.lives, x2_game.cash);
 		plat_wait_frames(X2_FRAMES_PER_TICK);
 	}
 }

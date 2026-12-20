@@ -14,9 +14,9 @@ F256K and a Rust/Bevy version driven by the same extracted data.
 | Level modules 1-5 (LZHUF on disk 2) | Unpacked; maps, tiles, palettes and sprite frames decoded |
 | Graphics extraction | Intro logos/title/font, level maps + tiles, sprite sheets (PNG) |
 | Audio extraction | Intro samples to WAV; in-game YM2149 driver located and dumped, not yet converted |
-| Game logic | Decoded: player, shots, attack waves, flight paths, bullets, contact rules, level 1's fixed creatures, lives and restart points. Not yet: power-ups, fixed creatures of levels 2-5, bosses, shop |
+| Game logic | Decoded: player, shots, attack waves, flight paths, bullets, contact rules, level 1's fixed creatures, lives and restart points, capsules and pick-ups, credit bubbles. Not yet: shop, bosses, level 1's arena creatures, fixed creatures of levels 2-5 |
 | Asset export | F256K-ready tiles, maps, CLUTs and sprite cells, plus PNG/JSON for Bevy (`tools/export_assets.py`) |
-| F256K port | Level 1 with the player ship, wall collision, firing, attack waves, wall growths that shoot and can be destroyed, lives and a status panel (`make test` checks the collision rules on all five levels); builds to `build/xenon2.pgz` with oscar64 `f256k-support` + f256lib-oscar64; runs in the Foenijs emulator, not yet on hardware |
+| F256K port | Level 1 with the player ship, wall collision, firing, attack waves, wall growths that shoot and can be destroyed, pick-ups, lives and a status panel (`make test` checks the collision rules on all five levels); builds to `build/xenon2.pgz` with oscar64 `f256k-support` + f256lib-oscar64; runs in the Foenijs emulator, not yet on hardware |
 | Bevy version | Not started |
 
 Details are in [docs/REVERSE_ENGINEERING.md](docs/REVERSE_ENGINEERING.md); the port plan

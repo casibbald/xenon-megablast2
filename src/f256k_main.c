@@ -4,6 +4,13 @@
  * Runs in the Foenijs web emulator; not yet tried on real hardware. */
 #include "f256lib.h"
 
+/* oscar64's F256K target ends the program at $A000 by default.  The MicroKernel leaves
+ * everything below $C000 to the program (f256lib maps RAM blocks 0-5 there and does its
+ * far-memory swapping in slot 7), so the region is declared here up to $C000.  Nothing
+ * uses the heap. */
+#pragma region(main, 0x0280, 0xc000, , , {code, data, bss, heap, stack})
+#pragma heapsize(0)
+
 #include "platform.h"
 #include "x2_formats.h"
 #include "game.h"
@@ -31,8 +38,19 @@ static byte joy_pad;
 #define X2_BAR_COL      9
 
 static int16_t  shown_energy;
-static uint32_t shown_score;
+static uint32_t shown_score, shown_cash;
 static byte     shown_lives;
+
+static void show_number(byte col, uint32_t value)
+{
+	char digits[8];
+	byte i;
+
+	digits[7] = 0;
+	for (i = 7; i-- > 0; value /= 10)
+		digits[i] = (char)('0' + value % 10);
+	textDrawStringAt(col, X2_PANEL_ROW + 3, digits, X2_PANEL_INK, X2_PANEL_BACK);
+}
 
 static void status_init(void)
 {
@@ -51,15 +69,15 @@ static void status_init(void)
 		textFillBox(0, row, 79, row, ' ', X2_PANEL_INK, X2_PANEL_BACK);
 	textDrawStringAt(2, X2_PANEL_ROW + 1, "ENERGY", X2_PANEL_INK, X2_PANEL_BACK);
 	textDrawStringAt(2, X2_PANEL_ROW + 3, "SCORE", X2_PANEL_INK, X2_PANEL_BACK);
-	textDrawStringAt(30, X2_PANEL_ROW + 3, "LIVES", X2_PANEL_INK, X2_PANEL_BACK);
+	textDrawStringAt(26, X2_PANEL_ROW + 3, "CASH", X2_PANEL_INK, X2_PANEL_BACK);
+	textDrawStringAt(50, X2_PANEL_ROW + 3, "LIVES", X2_PANEL_INK, X2_PANEL_BACK);
 	shown_energy = -1;
-	shown_score = 0xfffffffful;
+	shown_score = shown_cash = 0xfffffffful;
 	shown_lives = 0xff;
 }
 
-void plat_show_status(int16_t energy, uint32_t score, uint8_t lives)
+void plat_show_status(int16_t energy, uint32_t score, uint8_t lives, uint32_t cash)
 {
-	char digits[8];
 	byte i;
 
 	if (energy != shown_energy)
@@ -72,15 +90,18 @@ void plat_show_status(int16_t energy, uint32_t score, uint8_t lives)
 	if (score != shown_score)
 	{
 		shown_score = score;
-		digits[7] = 0;
-		for (i = 7; i-- > 0; score /= 10)
-			digits[i] = (char)('0' + score % 10);
-		textDrawStringAt(X2_BAR_COL, X2_PANEL_ROW + 3, digits, X2_PANEL_INK, X2_PANEL_BACK);
+		show_number(X2_BAR_COL, score);
+	}
+	if (cash != shown_cash)
+	{
+		shown_cash = cash;
+		show_number(31, cash);
 	}
 	if (lives != shown_lives)
 	{
 		shown_lives = lives;
-		textSetCharAndAttrAt(36, X2_PANEL_ROW + 3, (char)('0' + lives), (X2_PANEL_INK << 4) | X2_PANEL_BACK);
+		textSetCharAndAttrAt(56, X2_PANEL_ROW + 3, (char)('0' + lives), (X2_PANEL_INK << 4) | X2_PANEL_BACK);
+		textDrawStringAt(62, X2_PANEL_ROW + 3, lives ? "         " : "GAME OVER", X2_PANEL_INK, X2_PANEL_BACK);
 	}
 }
 

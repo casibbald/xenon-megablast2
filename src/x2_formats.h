@@ -56,7 +56,8 @@ struct x2_wave
 #define X2_DEF_CAPSULE      0x08u
 #define X2_DEF_TILES        0x10u   /* fixed creature drawn as map tiles, not as a sprite */
 #define X2_DEF_SLIDER       0x20u   /* fixed creature that slides along the wall */
-#define X2_DEF_PASSIVE      0x40u   /* has done its job: shown, but nothing can touch it */
+#define X2_DEF_PASSIVE      0x40u   /* shown, but shots and the ship's box pass through it */
+#define X2_DEF_PICKUP       0x80u   /* on a live object: something to collect (a definition never has it there) */
 #define X2_DEF_UNSUPPORTED  0x80u   /* uses a routine of its level that is not ported yet */
 #define X2_NO_DEF           0xffu
 
@@ -131,6 +132,23 @@ struct x2_level_data
 	const struct x2_fixed_def *fixed_defs;  uint8_t n_fixed_types;
 	const uint16_t *fixed_tiles;                             /* tile ids as stored in the map */
 	uint16_t ship_explosion;                                 /* animation */
+	const uint16_t *pickup_anims;                            /* X2_PICKUPS animations, by what a capsule holds */
+	uint16_t bubble_small, bubble_big;                       /* animations of the credit bubbles */
+	/* Level events (0 = none).  When the ship passes midway_y in the level it is shop
+	 * time and the scroll continues from midway_scroll; while the scroll is between
+	 * arena_top and arena_bottom the ship may fly back as far as arena_bottom. */
+	uint16_t midway_y, midway_scroll, arena_top, arena_bottom;
+	uint16_t cash_mid, cash_end;                             /* least cash on entering the shop */
 };
+
+/* What a capsule can hold (the speed word of its wave entry; effects at $5040). */
+#define X2_PICKUPS          19
+#define X2_PICK_SPEED       0    /* ship speed up, twice at most ($5170) */
+#define X2_PICK_ENERGY_HALF 2    /* 20 energy ($50FE) */
+#define X2_PICK_ENERGY_FULL 3    /* 40 energy ($511E) */
+#define X2_PICK_REAR_SHOT   4    /* rear shot, or a level more for it ($5A3C) */
+#define X2_PICK_POWER       6    /* a level more for the weakest weapon ($5126) */
+#define X2_PICK_ZAPPER      18   /* destroys everything on screen ($5190) */
+#define X2_PICK_BUBBLE      0x80 /* 50 credits; 0x81 = 100 credits ($4F7C) */
 
 #endif

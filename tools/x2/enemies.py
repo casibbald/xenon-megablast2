@@ -26,6 +26,8 @@ A_LOOP, A_END, A_HOLD = 0xFFFF, 0xFFFE, 0xFFFD      # animation terminators in t
 F_BIG, F_PARTS, F_FOLLOW, F_CAPSULE, F_UNSUPPORTED = 1, 2, 4, 8, 0x80
 NO_DEF = 0xFF
 
+PICKUP_TABLE, PICKUPS = 0x3F96, 19   # what a capsule releases: object type, animation ($3EEC)
+BUBBLE_SMALL, BUBBLE_BIG = 0x2E9E, 0x2E3E   # animations of the 50 and 100 credit bubbles ($62CE)
 SHIP_EXPLOSION = 0x2F50              # animation the ship plays when it is destroyed ($6536)
 CAPSULE_DEF = 0x3ADA                 # main program: definition used by wave type 0
 EXPLOSION_SMALL, EXPLOSION_BIG = 0x2EFE, 0x2F2A
@@ -195,6 +197,9 @@ K_NONE, K_CHECKPOINT, K_TILES, K_SLIDER = 0, 1, 2, 3
 
 LEVEL1_FIXED = dict(
     dispatch=(0xEB4, 0x4FBEC, 0x4FB60, 0x4FC64, 0x4FCE4), bullet_table=0x67BD2,
+    # per-tick hook $4FA06: where its constants sit (ship passes `midway_y` in the level ->
+    # shop, scroll continues from `midway_scroll`; inside the arena the back limit is opened up)
+    midway_y=0x4FA18, midway_scroll=0x4FA26, arena_top=0x4FA3C, arena_bottom=0x4FA44,
     types={
         # creatures drawn as 2 x 2 map tiles that animate, shoot sideways and can be destroyed
         1: dict(kind=K_TILES, box=(0x0A, 4, 0x12, 0x18), frames=4, shift=2, rows=2, fire_at=0, rate=0x4F04F,
@@ -293,7 +298,8 @@ def convert_fixed(conv, level_img, n, tile_ids):
         else:
             conv.notes.append(f"fixed creature type {t}: a routine of its level, not ported")
         defs.append(d)
-    return dict(fixed=table, fixed_defs=defs, fixed_tiles=tiles)
+    events = {k: (u16(spec[k]) if spec else 0) for k in ("midway_y", "midway_scroll", "arena_top", "arena_bottom")}
+    return dict(fixed=table, fixed_defs=defs, fixed_tiles=tiles, **events)
 
 
 def convert(main_img, level_img, frame_ids, n=0, tile_ids=None):
@@ -327,7 +333,10 @@ def convert(main_img, level_img, frame_ids, n=0, tile_ids=None):
     words, starts = paths(level_img)
     small, big = energies(level_img)
     fixed = convert_fixed(conv, level_img, n, tile_ids or {})
-    return dict(ship_explosion=conv.anim(SHIP_EXPLOSION), **fixed, waves=[w for w in waves if w["type"] < types], defs=defs, types=types, anims=conv.anims,
+    pickups = [conv.anim(struct.unpack_from(">I", main_img, PICKUP_TABLE + 6 * i + 2 - MAIN)[0]) for i in range(PICKUPS)]
+    cash_end, cash_mid = struct.unpack_from(">2H", level_img, 0x3C)   # least cash on entering the shop ($7D08, $7D30)
+    return dict(ship_explosion=conv.anim(SHIP_EXPLOSION), cash_end=cash_end, cash_mid=cash_mid, pickups=pickups, bubble_small=conv.anim(BUBBLE_SMALL),
+                bubble_big=conv.anim(BUBBLE_BIG), **fixed, waves=[w for w in waves if w["type"] < types], defs=defs, types=types, anims=conv.anims,
                 paths=words, path_start=starts, energy_small=small, energy_big=big,
                 explosion_small=conv.anim(EXPLOSION_SMALL), explosion_big=conv.anim(EXPLOSION_BIG),
                 bullet_frame=conv.frame(struct.unpack_from(">I", level_img, 0x28)[0]),

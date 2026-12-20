@@ -21,7 +21,6 @@
 #define X2_HISTORY         17    /* recorded positions; a collision rewinds through them */
 #define X2_MAX_SHOTS       16
 #define X2_SHOT_SPEED      9     /* pixels per tick, straight up ($43E0) */
-#define X2_SHOT_DAMAGE     1     /* $7AF4 plus the gun's power level (0 for the standard gun) */
 #define X2_MAX_ENEMIES     24
 #define X2_MAX_BULLETS     16
 #define X2_MAX_BLASTS      7     /* with the ship, 16 shots, 24 enemies and 16 bullets: 64 sprites */
@@ -32,6 +31,10 @@
 #define X2_BULLET_SPEED    6     /* pixels per tick ($9AB0) */
 #define X2_CAPSULE_SPEED   3     /* $3ACE */
 #define X2_LIVES           3     /* $CCA */
+#define X2_WEAPON_MAX      2     /* $32 of the standard gun and the rear shot */
+#define X2_NO_WEAPON       0xffu
+#define X2_TRACKED_WAVES   8
+#define X2_GAME_OVER_TICKS 45    /* provisional: the original goes to its continue screen */
 #define X2_SHIP_START_X    160   /* $72CA */
 #define X2_SHIP_START_Y    176   /* $72D0; also where the ship reappears ($7596) */
 #define X2_FIRST_MARK      0x7fee /* $7718: trigger marks at the start of a level */
@@ -46,9 +49,16 @@ struct x2_history
 
 struct x2_shot
 {
-	uint8_t active;
-	int16_t x, y;
-	int8_t  dx, dy;
+	uint8_t  active;
+	uint8_t  damage;          /* $42 + $7AF4: the weapon's power level + 1 */
+	uint16_t frame;
+	int16_t  x, y;
+	int8_t   dx, dy;
+};
+
+struct x2_wave_track          /* $43C: a wave whose objects are all destroyed leaves a credit bubble */
+{
+	uint8_t id, left;
 };
 
 struct x2_anim
@@ -67,11 +77,14 @@ struct x2_enemy
 	uint8_t  speed;           /* $54: path steps per tick.  Fixed creature: its side */
 	uint8_t  fire_rate;       /* $5F */
 	uint8_t  fire_acc;        /* $5E */
-	uint8_t  pickup;          /* capsule: the power-up inside ($30).  Fixed creature: its type */
+	uint8_t  pickup;          /* capsule or pick-up: what it holds ($30).  Fixed creature: its type */
+	uint8_t  wave;            /* $44: which tracked wave it belongs to, 0 = none */
 	int32_t  x, y;            /* $20/$24: position, 16.16.  Tile creature: y is in the level, not on screen */
 	struct x2_anim anim;
 	int16_t  count;           /* $28: steps left on this path segment; negative = waiting.
-	                             Tile creature: animation step.  Slider: direction, 0 = has fired */
+	                             Tile creature: animation step.  Slider: direction, 0 = has fired.
+	                             Pick-up: phase (homing, circling, 0 = dropping away), its
+	                             direction is kept in `speed` */
 	uint16_t path, pc;        /* $46/$4A: start of its path and next command, as word indexes.
 	                             Slider: path = how far it travels */
 	uint32_t angle;           /* $2A: direction, 8.16 (256 = full turn) */
@@ -120,6 +133,14 @@ struct x2_game_state
 	struct x2_anim ship_anim; /* its explosion */
 	int16_t  checkpoint_x;    /* $CE2, $CE6: where play resumes after losing a life */
 	uint16_t checkpoint_scroll;
+	uint8_t  gun_level;       /* $42 of the standard gun: 0..2 */
+	uint8_t  rear_level;      /* rear shot: 0..2, X2_NO_WEAPON = not fitted */
+	uint8_t  saved_gun, saved_rear;   /* $CAA: as they were at the restart point */
+	uint32_t cash, saved_cash;        /* $C9A, $CA6: credits for the shop */
+	uint8_t  midway_done;     /* $DA2 */
+	uint8_t  game_over;       /* ticks left of the pause after the last life */
+	uint8_t  next_wave;
+	struct x2_wave_track tracked[X2_TRACKED_WAVES];
 	int16_t  energy;          /* $CC6 */
 	uint8_t  ship_flash;      /* the ship was hurt this tick */
 	uint32_t score;           /* $C92 */
@@ -131,6 +152,7 @@ struct x2_game_state
 	uint16_t deaths;          /* lives lost */
 	uint16_t game_overs;      /* times the last life was lost (provisional: the level starts again) */
 	uint16_t waves_started, spawned, killed, escaped;
+	uint16_t collected;       /* capsule contents and bubbles picked up */
 	uint16_t dropped;         /* enemies that should have appeared but the pool had no room for */
 	uint16_t bullets_lost;    /* enemy bullets not fired because all bullet sprites were in use */
 };
@@ -145,7 +167,6 @@ const struct x2_frame *game_frame(uint16_t frame);        /* main program frames
 uint16_t game_main_frames(void);
 uint16_t game_ship_frame(void);
 uint8_t  game_ship_visible(void);
-uint16_t game_shot_frame(void);
 int16_t  game_enemy_x(uint8_t slot);
 int16_t  game_enemy_y(uint8_t slot);
 int16_t  game_bullet_x(uint8_t slot);

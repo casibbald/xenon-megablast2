@@ -29,6 +29,9 @@ struct x2_game_state x2_game;
 static const struct x2_level_data *level_data;
 
 static void anim_start(struct x2_anim *a, uint16_t entry);
+static uint8_t track_wave(uint8_t count);
+static void untrack_wave(uint8_t id);
+static void level_events(void);
 
 const struct x2_frame *game_frame(uint16_t frame)
 {
@@ -51,12 +54,7 @@ uint16_t game_ship_frame(void)
 
 uint8_t game_ship_visible(void)
 {
-	return !x2_game.ship_flash;
-}
-
-uint16_t game_shot_frame(void)
-{
-	return X2_SHOT_FRAME;
+	return !x2_game.ship_flash && !x2_game.game_over;
 }
 
 static const uint8_t empty_cell[32];
@@ -134,6 +132,8 @@ static void place_ship(int16_t x, uint16_t scroll)
 	uint8_t i;
 
 	clear_objects();
+	for (i = 0; i < X2_TRACKED_WAVES; i++)
+		x2_game.tracked[i].id = 0;
 	x2_game.dying = 0;
 	x2_game.energy = X2_SHIP_ENERGY;
 	x2_game.ship_flash = 0;
@@ -163,6 +163,11 @@ void game_start_level(uint8_t level)
 	x2_game.lives = X2_LIVES;
 	x2_game.score = 0;
 	x2_game.speedup = 0;
+	x2_game.gun_level = x2_game.saved_gun = 0;
+	x2_game.rear_level = x2_game.saved_rear = X2_NO_WEAPON;
+	x2_game.cash = x2_game.saved_cash = 0;
+	x2_game.midway_done = 0;
+	x2_game.game_over = 0;
 	if (x2_game.random == 0)
 		x2_game.random = 0xace1u;
 	place_ship(X2_SHIP_START_X, X2_SCROLL_START);
@@ -205,9 +210,14 @@ static void lose_life(void)
 	if (--x2_game.lives == 0)
 	{
 		x2_game.game_overs++;
-		game_start_level(x2_game.level);
+		x2_game.game_over = X2_GAME_OVER_TICKS;
+		x2_game.dying = 0;
+		clear_objects();
 		return;
 	}
+	x2_game.gun_level = x2_game.saved_gun;         /* $755E, $75D8 */
+	x2_game.rear_level = x2_game.saved_rear;
+	x2_game.cash = x2_game.saved_cash;
 	game_resume_at(x2_game.checkpoint_x, x2_game.checkpoint_scroll);
 }
 
@@ -463,13 +473,14 @@ static void start_wave(const struct x2_wave *w)
 	struct x2_enemy *e;
 	int16_t gap = 0;
 	uint16_t start;
-	uint8_t n, slot, head, d;
+	uint8_t n, slot, head, d, wave;
 
 	if (w->type >= lv->n_types || w->path == 0 || w->path > lv->n_paths
 	    || (lv->defs[w->type].flags & X2_DEF_UNSUPPORTED))
 		return;
 	x2_game.waves_started++;
 	start = lv->path_start[w->path - 1];
+	wave = (lv->defs[w->type].flags & X2_DEF_CAPSULE) ? 0 : track_wave(w->count);
 	for (n = 0; n < w->count; n++)
 	{
 		head = X2_NO_SLOT;
@@ -489,6 +500,7 @@ static void start_wave(const struct x2_wave *w)
 			e->flags = def->flags;
 			e->head = head;
 			e->flash = 0;
+			e->wave = wave;
 			e->score = def->score;
 			anim_start(&e->anim, def->anim);
 			e->x = fixed(gap);
@@ -624,8 +636,9 @@ static void follow_path(struct x2_enemy *e)
 		case X2_PATH_START:
 			e->pc += 3;
 			break;
-		default:                                   /* end of the path: it leaves */
+		default:                                   /* end of the path: it leaves, and its wave earns nothing */
 			x2_game.escaped++;
+			untrack_wave(e->wave);
 			retire_object(e->head);
 			return;
 		}
@@ -700,6 +713,171 @@ static void enemy_fire(struct x2_enemy *e)
 	spawn_bullet(whole(e->x), whole(e->y), dir, level_data->bullet_frame, X2_BULLET_SPEED);
 }
 
+/* ------------------------------------------------------------ things to collect
+ * A capsule that is hit releases what it holds ($3EEC); a wave destroyed to the last
+ * object leaves a credit bubble ($62A2).  Both are the same object ($4EA0): it homes
+ * in on the middle of the screen, circles there for a while and then drops away.
+ * Touching it with the ship collects it. */
+
+static void untrack_wave(uint8_t id)
+{
+	uint8_t i;
+
+	for (i = 0; i < X2_TRACKED_WAVES; i++)
+		if (x2_game.tracked[i].id == id)
+			x2_game.tracked[i].id = 0;
+}
+
+static uint8_t track_wave(uint8_t count)
+{
+	uint8_t i;
+
+	for (i = 0; i < X2_TRACKED_WAVES; i++)
+		if (x2_game.tracked[i].id == 0)
+		{
+			if (++x2_game.next_wave == 0)
+				x2_game.next_wave = 1;
+			x2_game.tracked[i].id = x2_game.next_wave;
+			x2_game.tracked[i].left = count;
+			return x2_game.next_wave;
+		}
+	return 0;                                  /* table full: this wave earns no bubble */
+}
+
+static void spawn_pickup(int16_t x, int16_t y, uint8_t what, uint8_t dir)
+{
+	const struct x2_level_data *lv = level_data;
+	uint8_t slot = free_enemy();
+	struct x2_enemy *e;
+
+	if (slot == X2_NO_SLOT)
+	{
+		x2_game.dropped++;
+		return;
+	}
+	e = &x2_game.enemies[slot];
+	e->active = 1;
+	e->flags = X2_DEF_PICKUP | X2_DEF_PASSIVE;
+	e->head = slot;
+	e->flash = 0;
+	e->pickup = what;
+	e->wave = 0;
+	e->speed = dir;
+	e->count = 7;
+	e->x = fixed(x);
+	e->y = fixed(y);
+	e->x1 = e->y1 = e->x2 = e->y2 = 1000;
+	if (what >= X2_PICK_BUBBLE)
+		anim_start(&e->anim, what == X2_PICK_BUBBLE ? lv->bubble_small : lv->bubble_big);
+	else
+		anim_start(&e->anim, lv->pickup_anims[what]);
+}
+
+static void hit_enemy(uint8_t slot, uint8_t damage);
+
+/* $5040: what each thing does when collected.  Not ported yet: 1, 5, 7 and above
+ * (other weapons, autofire and so on) - they are collected without effect. */
+static void collect(uint8_t what)
+{
+	uint8_t i;
+
+	x2_game.collected++;
+	switch (what)
+	{
+	case X2_PICK_BUBBLE:
+		x2_game.cash += 50;
+		break;
+	case X2_PICK_BUBBLE + 1:
+		x2_game.cash += 100;
+		break;
+	case X2_PICK_SPEED:
+		if (x2_game.speedup < 2)
+			x2_game.speedup++;
+		break;
+	case X2_PICK_ENERGY_HALF:
+	case X2_PICK_ENERGY_FULL:
+		x2_game.energy += what == X2_PICK_ENERGY_HALF ? 20 : 40;
+		if (x2_game.energy > X2_SHIP_ENERGY)
+			x2_game.energy = X2_SHIP_ENERGY;
+		break;
+	case X2_PICK_REAR_SHOT:                        /* fitted, or one level more ($5836) */
+		if (x2_game.rear_level == X2_NO_WEAPON)
+			x2_game.rear_level = 0;
+		else if (x2_game.rear_level < X2_WEAPON_MAX)
+			x2_game.rear_level++;
+		break;
+	case X2_PICK_POWER:                            /* the weakest weapon that is not at its top level */
+		if (x2_game.gun_level < X2_WEAPON_MAX
+		    && (x2_game.rear_level == X2_NO_WEAPON || x2_game.gun_level <= x2_game.rear_level
+		        || x2_game.rear_level >= X2_WEAPON_MAX))
+			x2_game.gun_level++;
+		else if (x2_game.rear_level != X2_NO_WEAPON && x2_game.rear_level < X2_WEAPON_MAX)
+			x2_game.rear_level++;
+		break;
+	case X2_PICK_ZAPPER:                           /* everything that can be hit is hit hard */
+		for (i = 0; i < X2_MAX_ENEMIES; i++)
+			if (x2_game.enemies[i].active && !(x2_game.enemies[i].flags & (X2_DEF_PICKUP | X2_DEF_PASSIVE)))
+				hit_enemy(i, X2_RAM_DAMAGE);
+		break;
+	default:
+		break;
+	}
+}
+
+static void update_pickup(struct x2_enemy *e)
+{
+	static const int8_t step_x[8] = {0, 2, 2, 2, 0, -2, -2, -2}, step_y[8] = {-2, -2, 0, 2, 2, 2, 0, -2};   /* $4FD8 */
+	const struct x2_frame *f;
+	int16_t x = whole(e->x), y = whole(e->y), dx, dy, box[4];
+
+	if (!anim_tick(&e->anim))
+	{
+		e->active = 0;
+		return;
+	}
+	if (e->count == 0)                             /* its time is up: it drops away */
+	{
+		y += 8;
+		if (y >= 200)
+		{
+			e->active = 0;
+			return;
+		}
+	}
+	else
+	{
+		if (e->count > 0)                          /* towards the middle, re-aimed every 8 ticks */
+		{
+			dx = 160 - x;
+			dy = 100 - y;
+			e->count &= 7;
+			if (e->count == 0)
+				e->speed = aim(dx, dy);
+			e->count++;
+			if ((int32_t)dx * dx + (int32_t)dy * dy < 400)
+				e->count = -34;
+		}
+		else if ((++e->count & 3) == 0)            /* circling */
+			e->speed = (e->speed + 1) & 7;
+		x += step_x[e->speed & 7];
+		y += step_y[e->speed & 7];
+	}
+	e->x = fixed(x);
+	e->y = fixed(y);
+	if (x2_game.dying)
+		return;
+	f = game_frame(e->anim.frame);
+	if (f->box_w == 0)
+		return;
+	game_ship_box(box);
+	x += f->box_x - f->hot_x;
+	y += f->box_y - f->hot_y;
+	if (x + f->box_w - 1 < box[0] || x > box[2] || y + f->box_h - 1 < box[1] || y > box[3])
+		return;
+	e->active = 0;
+	collect(e->pickup);
+}
+
 /* -------------------------------------------------------- fixed creatures
  * The second trigger table places things at a spot in the level ($3E00).  Type 0 is
  * the main program's restart point; the rest are routines of each level module.
@@ -746,6 +924,9 @@ static void start_fixed(const struct x2_fixed *f)
 	{
 		x2_game.checkpoint_x = (int16_t)f->x;
 		x2_game.checkpoint_scroll = f->scroll;
+		x2_game.saved_gun = x2_game.gun_level;     /* $3D96: cash and weapons as they are now */
+		x2_game.saved_rear = x2_game.rear_level;
+		x2_game.saved_cash = x2_game.cash;
 		return;
 	}
 	if (d->kind == X2_FIXED_NONE)
@@ -761,6 +942,7 @@ static void start_fixed(const struct x2_fixed *f)
 	e->head = slot;
 	e->flash = 0;
 	e->pickup = f->type;
+	e->wave = 0;
 	e->speed = f->side;
 	e->fire_rate = 0;
 	e->fire_acc = 0;
@@ -894,6 +1076,11 @@ static void update_enemies(void)
 		if (!e->active)
 			continue;
 		e->flash = 0;
+		if (e->flags & X2_DEF_PICKUP)
+		{
+			update_pickup(e);
+			continue;
+		}
 		if (e->flags & X2_DEF_TILES)
 		{
 			update_tiles(e);
@@ -951,10 +1138,11 @@ static void update_blasts(void)
 
 /* $6240 (one part), $6160 (several parts), $3EEC (capsule): the object's hit routine.
  * The whole object flashes; out of hit points it explodes, part by part, at the centre
- * of each sprite.  A capsule opens on any hit (its power-up is not ported yet). */
+ * of each sprite.  A capsule opens on any hit and releases what it holds. */
 static void hit_enemy(uint8_t slot, uint8_t damage)
 {
-	uint8_t head = x2_game.enemies[slot].head, i;
+	uint8_t head = x2_game.enemies[slot].head, i, bubble;
+	int16_t bx = 0, by = 0;
 	struct x2_enemy *h = &x2_game.enemies[head], *e;
 	const struct x2_frame *f;
 
@@ -973,14 +1161,27 @@ static void hit_enemy(uint8_t slot, uint8_t damage)
 		h->active = 0;
 		return;
 	}
-	if (!(h->flags & X2_DEF_CAPSULE))
+	if (h->flags & X2_DEF_CAPSULE)                 /* $3EEC: any hit opens it */
 	{
-		h->energy -= damage;
-		if (h->energy > 0)
-			return;
+		h->active = 0;
+		x2_game.killed++;
+		spawn_pickup(whole(h->x), whole(h->y), h->pickup < X2_PICKUPS ? h->pickup : 0, 0);
+		return;
 	}
+	h->energy -= damage;
+	if (h->energy > 0)
+		return;
 	x2_game.score += h->score;
 	x2_game.killed++;
+	bubble = 0;
+	for (i = 0; i < X2_TRACKED_WAVES; i++)         /* $628E: the last of its wave? */
+		if (h->wave && x2_game.tracked[i].id == h->wave && --x2_game.tracked[i].left == 0)
+		{
+			x2_game.tracked[i].id = 0;
+			bubble = (h->flags & X2_DEF_BIG) ? X2_PICK_BUBBLE + 1 : X2_PICK_BUBBLE;
+			bx = whole(h->x);
+			by = whole(h->y);
+		}
 	for (i = 0; i < X2_MAX_ENEMIES; i++)
 	{
 		e = &x2_game.enemies[i];
@@ -991,6 +1192,8 @@ static void hit_enemy(uint8_t slot, uint8_t damage)
 		            e->flags & X2_DEF_BIG);
 		e->active = 0;
 	}
+	if (bubble)
+		spawn_pickup(bx, by, bubble, (uint8_t)(next_random() & 7));
 }
 
 /* $65A4 */
@@ -1062,7 +1265,7 @@ static void update_bullets(void)
 }
 
 /* $6990: a shot is an object with a velocity; here a slot in a small pool. */
-static void spawn_shot(int8_t dx, int8_t dy, int8_t off_x, int8_t off_y)
+static void spawn_shot(int8_t dx, int8_t dy, int8_t off_x, int8_t off_y, uint16_t frame, uint8_t level)
 {
 	uint8_t i;
 
@@ -1070,6 +1273,8 @@ static void spawn_shot(int8_t dx, int8_t dy, int8_t off_x, int8_t off_y)
 		if (!x2_game.shots[i].active)
 		{
 			x2_game.shots[i].active = 1;
+			x2_game.shots[i].frame = frame;
+			x2_game.shots[i].damage = level + 1;       /* $60E6: power level + $7AF4 */
 			x2_game.shots[i].dx = dx;
 			x2_game.shots[i].dy = dy;
 			x2_game.shots[i].x = x2_game.ship_x + off_x;
@@ -1083,8 +1288,10 @@ static void fire_gun(uint8_t pad)
 {
 	if ((pad & X2_PAD_FIRE) && !x2_game.fire_held)
 	{
-		spawn_shot(0, -X2_SHOT_SPEED, -5, -12);
-		spawn_shot(0, -X2_SHOT_SPEED, 6, -12);
+		spawn_shot(0, -X2_SHOT_SPEED, -5, -12, x2_gun_frames[x2_game.gun_level], x2_game.gun_level);
+		spawn_shot(0, -X2_SHOT_SPEED, 6, -12, x2_gun_frames[x2_game.gun_level], x2_game.gun_level);
+		if (x2_game.rear_level != X2_NO_WEAPON)    /* $5E18: one shot straight back */
+			spawn_shot(0, X2_SHOT_SPEED, 0, 18, x2_rear_frames[x2_game.rear_level], x2_game.rear_level);
 	}
 	x2_game.fire_held = (pad & X2_PAD_FIRE) != 0;
 }
@@ -1117,11 +1324,42 @@ static void move_shots(void)
 			if (e->active && x >= e->x1 && x <= e->x2 && y >= e->y1 && y <= e->y2)
 			{
 				x2_game.shots[i].active = 0;
-				hit_enemy(j, X2_SHOT_DAMAGE);
+				hit_enemy(j, x2_game.shots[i].damage);
 				break;
 			}
 		}
 	}
+}
+
+/* Level 1's per-tick routine ($4FA06), as data.  While the scroll is inside the arena
+ * the ship may fly back to the arena's lower edge.  When the ship passes the midway
+ * line it is shop time ($7CF8): the shop itself is not ported, only its rule that the
+ * player has a least amount of cash, and the level carries on from the next section. */
+static void level_events(void)
+{
+	const struct x2_level_data *lv = level_data;
+	uint8_t i;
+
+	if (lv->midway_y == 0)
+		return;
+	if (!x2_game.midway_done && x2_game.scroll_y + (uint16_t)x2_game.ship_y < lv->midway_y)
+	{
+		x2_game.midway_done = 1;
+		x2_game.scroll_delta += (int16_t)(x2_game.scroll_y - lv->midway_scroll);
+		x2_game.scroll_y = lv->midway_scroll;
+		x2_game.back_limit = lv->midway_scroll;
+		for (i = 0; i < X2_HISTORY; i++)           /* the ship keeps its place on screen */
+		{
+			x2_game.history[i].scroll = x2_game.scroll_y;
+			x2_game.history[i].x = x2_game.ship_x;
+			x2_game.history[i].y = x2_game.ship_y;
+		}
+		if (x2_game.cash < lv->cash_mid)
+			x2_game.cash = lv->cash_mid + (next_random() & 3) * 50;
+	}
+	if (x2_game.scroll_y >= lv->arena_top && x2_game.scroll_y <= lv->arena_bottom
+	    && x2_game.back_limit < lv->arena_bottom)
+		x2_game.back_limit = lv->arena_bottom;
 }
 
 void game_tick(uint8_t pad)
@@ -1129,6 +1367,12 @@ void game_tick(uint8_t pad)
 	uint8_t steps = 0;
 
 	x2_game.ship_flash = 0;
+	if (x2_game.game_over)
+	{
+		if (--x2_game.game_over == 0)
+			game_start_level(x2_game.level);
+		return;
+	}
 	if (x2_game.dying)                         /* the world carries on while the ship explodes */
 	{
 		update_enemies();
@@ -1151,6 +1395,7 @@ void game_tick(uint8_t pad)
 	remember_position();
 	x2_game.scroll_delta = 0;
 	scroll_level(pad);
+	level_events();
 	do                                         /* until the ship is clear of scenery and creatures */
 	{
 		while (game_ship_hits_background(x2_game.ship_x, x2_game.ship_y))

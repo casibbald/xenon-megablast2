@@ -48,20 +48,34 @@ $04C000, 30 KB of program and tables from $0280). In the Foenijs web emulator
 (https://www.white-flame.com/foenijs/, F256K model) it shows the level 1 map with the
 right colours, scrolls it at one pixel per tick (15 ticks a second), draws the player
 ship with its tilt frames, moves it with the original's speeds, rewinds it out of the
-walls and fires the standard twin shot. The attack waves fly their paths, can be shot
+walls and fires the standard twin shot (keyboard: W A S D and space, tried with key
+events in the emulator). The attack waves fly their paths, can be shot
 (explosion, score) and hurt the ship when they touch it; the growths on the walls
 animate, shoot and can be destroyed; a status panel under the play area shows energy,
-score and lives; a destroyed ship explodes and play resumes at the last restart point.
+score, cash and lives; a destroyed ship explodes and play resumes at the last restart
+point; capsules release things to collect and a wave shot down to the last enemy leaves
+a credit bubble.
 Sprite slots: ship 0, shots 1-16, enemies 17-40, enemy bullets 41-56, explosions 57-63
 (the most seen at once in `make test`: 23 enemies, 16 bullets, 6 explosions; in level 2
 one bullet in the whole level finds no free sprite and is not fired).
-Keyboard and joystick input are untested, and it has not run on real hardware.
+The joystick is untested, and it has not run on real hardware.
 
-Memory: oscar64's F256K target keeps program, tables, variables, heap and stack in
-$0280-$9FFF. To fit, the frame tables only list the sprite frames the game data names
-(115 for level 1 instead of 507), and the tile solidity masks are stored once each with
-a one-byte index per tile. About 4 KB is free. Level 1 now has 259 tiles (82 are only
-used by the animated growths), so it uses the second tile set.
+Memory: no compiler change was needed to get past oscar64's default program region
+($0280-$9FFF). The MicroKernel leaves everything below $C000 to the program, so
+`src/f256k_main.c` declares the region itself (`#pragma region(main, 0x0280, 0xc000,
+...)`) and switches the unused heap off. That gives 47 KB; about 7 KB is free now. The
+frame tables only list the sprite frames the game data names, and the tile solidity
+masks are stored once each with a one-byte index per tile. Level 1 has 259 tiles (82
+are only used by the animated growths), so it uses the second tile set.
+
+One thing does need a step after the compiler: the F256's program loader loses the part
+of a segment that starts below $8000 and runs past it (the machine resets instead of
+starting). `tools/pgz_split.py` cuts such a segment in two; `make f256k` runs it.
+
+If the program outgrows $C000, the next step is to keep the read-only tables in high
+memory and map them into a slot with the MMU. oscar64's PGZ writer leaves out regions
+that have a bank number, so that would need either a small change there or another
+post-link step.
 
 Things in the toolchain that did not work and are avoided:
 
@@ -127,9 +141,11 @@ read the same data files and follow the same core as its reference.
 
 1. Done: attack-wave, animation and flight-path tables; player, shots, wave enemies,
    bullets, explosions and their collisions; level 1's fixed creatures; lives and
-   restart points; status panel.
-2. Next in the core: capsules and power-ups, bonus bubbles, the wave types and fixed
-   creatures that use routines of levels 2-5, game over, bosses, shop.
+   restart points; status panel; capsules, pick-ups (speed, energy, rear shot, power,
+   zapper), credit bubbles; the mid-level scroll event.
+2. Still to do for level 1: the arena creatures before the shop, the shop, the side
+   launcher pick-up, the end-of-level boss and the change of level, game-over and
+   continue screens, the star field, sound.
 3. Run it on the real F256K and fix what the hardware shows.
 4. Levels 2-5 as separate builds or loaded from the SD card.
 5. Bevy front end on the same data.

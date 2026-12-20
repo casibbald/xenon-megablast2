@@ -24,7 +24,7 @@ void    plat_hide_sprite(uint8_t slot);
 /* Level data the core reads. */
 uint16_t       plat_map_tile(uint8_t col, uint16_t row);  /* tile id of a map cell, 0 = empty */
 void           plat_set_map_tile(uint8_t col, uint16_t row, uint16_t tile);   /* shown at once */
-void           plat_show_status(int16_t energy, uint32_t score, uint8_t lives);
+void           plat_show_status(int16_t energy, uint32_t score, uint8_t lives, uint32_t cash);   /* lives 0 = game over */
 const uint8_t *plat_tile_solid(uint16_t tile);            /* 16 rows x 2 bytes, bit 15 = left pixel, 1 = solid */
 const uint8_t *plat_ship_mask(void);                      /* X2_SHIP_MASK_ROWS x 4 bytes, bit 31 = left pixel */
 const struct x2_level_data *plat_level_data(uint8_t level);   /* frames, waves, paths (gen_dataN.h) */
