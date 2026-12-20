@@ -16,7 +16,7 @@ static void draw_objects(void)
 {
 	static uint8_t spare_slot[X2_MAX_ENEMIES];
 	uint8_t i, n, k, pass, spare, used;
-	uint16_t frame;
+	uint16_t frame, flame;
 	int16_t x, y;
 
 	if (game_ship_visible())
@@ -43,6 +43,12 @@ static void draw_objects(void)
 	 * four pixels apart, so the first part and every second one after it make a whole
 	 * worm; the parts in between are shown only if sprites are left over. */
 	used = 0;
+	for (n = 0; n < X2_MAX_LAUNCHERS && used + 1 < spare; n++)   /* so do the side launchers: pod and flame */
+		if (game_launcher(n, &frame, &flame, &x, &y))
+		{
+			plat_show_sprite(spare_slot[used++], frame, x, y);
+			plat_show_sprite(spare_slot[used++], flame, x, y);
+		}
 	for (pass = 0; pass < 3 && used < spare; pass++)
 		for (n = 0; n < X2_SNAKES && used < spare; n++)
 			for (k = pass == 0 ? 0 : pass; k < X2_SNAKE_PARTS && used < spare; k += pass == 0 ? X2_SNAKE_PARTS : 2)

@@ -179,6 +179,7 @@ struct x2_level_data
 #define X2_PICK_ENERGY_FULL 3    /* 40 energy ($511E) */
 #define X2_PICK_REAR_SHOT   4    /* rear shot, or a level more for it ($5A3C) */
 #define X2_PICK_POWER       6    /* a level more for the weakest weapon ($5126) */
+#define X2_PICK_LAUNCHER    7    /* a side launcher, four at most ($5C70) */
 #define X2_PICK_ZAPPER      18   /* destroys everything on screen ($5190) */
 #define X2_PICK_BUBBLE      0x80 /* 50 credits; 0x81 = 100 credits ($4F7C) */
 

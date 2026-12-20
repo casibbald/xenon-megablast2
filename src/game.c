@@ -150,6 +150,8 @@ static void place_ship(int16_t x, uint16_t scroll)
 	x2_game.ship_y = X2_SHIP_START_Y;
 	x2_game.bank = 0;
 	x2_game.fire_held = 0;
+	for (i = 0; i < X2_MAX_LAUNCHERS; i++)
+		x2_game.launch_step[i] = 0;
 	for (i = 0; i < X2_HISTORY; i++)
 	{
 		x2_game.history[i].scroll = x2_game.scroll_y;
@@ -170,6 +172,7 @@ void game_start_level(uint8_t level)
 	x2_game.speedup = 0;
 	x2_game.gun_level = x2_game.saved_gun = 0;
 	x2_game.rear_level = x2_game.saved_rear = X2_NO_WEAPON;
+	x2_game.launchers = x2_game.saved_launchers = 0;
 	x2_game.cash = x2_game.saved_cash = 0;
 	x2_game.midway_done = 0;
 	x2_game.game_over = 0;
@@ -222,6 +225,7 @@ static void lose_life(void)
 	}
 	x2_game.gun_level = x2_game.saved_gun;         /* $755E, $75D8 */
 	x2_game.rear_level = x2_game.saved_rear;
+	x2_game.launchers = x2_game.saved_launchers;   /* $755E fits the saved weapons again */
 	x2_game.cash = x2_game.saved_cash;
 	game_resume_at(x2_game.checkpoint_x, x2_game.checkpoint_scroll);
 }
@@ -781,7 +785,7 @@ static void spawn_pickup(int16_t x, int16_t y, uint8_t what, uint8_t dir)
 
 static void hit_enemy(uint8_t slot, uint8_t damage);
 
-/* $5040: what each thing does when collected.  Not ported yet: 1, 5, 7 and above
+/* $5040: what each thing does when collected.  Not ported yet: 1, 5, 8 and above
  * (other weapons, autofire and so on) - they are collected without effect. */
 static void collect(uint8_t what)
 {
@@ -811,6 +815,10 @@ static void collect(uint8_t what)
 			x2_game.rear_level = 0;
 		else if (x2_game.rear_level < X2_WEAPON_MAX)
 			x2_game.rear_level++;
+		break;
+	case X2_PICK_LAUNCHER:                         /* $5C70: the next free place beside the ship */
+		if (x2_game.launchers < X2_MAX_LAUNCHERS)
+			x2_game.launch_step[x2_game.launchers++] = 0;
 		break;
 	case X2_PICK_POWER:                            /* the weakest weapon that is not at its top level */
 		if (x2_game.gun_level < X2_WEAPON_MAX
@@ -933,6 +941,7 @@ static void start_fixed(const struct x2_fixed *f)
 		x2_game.checkpoint_scroll = f->scroll;
 		x2_game.saved_gun = x2_game.gun_level;     /* $3D96: cash and weapons as they are now */
 		x2_game.saved_rear = x2_game.rear_level;
+		x2_game.saved_launchers = x2_game.launchers;
 		x2_game.saved_cash = x2_game.cash;
 		return;
 	}
@@ -1466,6 +1475,8 @@ static void spawn_shot(int8_t dx, int8_t dy, int8_t off_x, int8_t off_y, uint16_
 		{
 			x2_game.shots[i].active = 1;
 			x2_game.shots[i].frame = frame;
+			x2_game.shots[i].kind = X2_SHOT_POINT;
+			x2_game.shots[i].age = 0;
 			x2_game.shots[i].damage = level + 1;       /* $60E6: power level + $7AF4 */
 			x2_game.shots[i].dx = dx;
 			x2_game.shots[i].dy = dy;
@@ -1475,9 +1486,60 @@ static void spawn_shot(int8_t dx, int8_t dy, int8_t off_x, int8_t off_y, uint16_
 		}
 }
 
+/* $2BD0: where the side launchers sit, from the ship; the places fill in this order. */
+static const int8_t launcher_dx[X2_MAX_LAUNCHERS] = {-26, 26, -44, 44};
+static const int8_t launcher_dy[X2_MAX_LAUNCHERS] = {16, 16, 24, 24};
+
+/* For the display: launcher n's pod and flame frames and its place. */
+uint8_t game_launcher(uint8_t n, uint16_t *pod, uint16_t *flame, int16_t *x, int16_t *y)
+{
+	if (n >= x2_game.launchers || x2_game.dying || x2_game.game_over)
+		return 0;
+	*pod = x2_launcher_frames[x2_game.launch_step[n]];
+	*flame = x2_pod_flame_frames[x2_game.flame & 3];
+	*x = x2_game.ship_x + launcher_dx[n];
+	*y = x2_game.ship_y + launcher_dy[n];
+	return 1;
+}
+
+/* $4902: a side launcher rides beside the ship.  A press of fire while it is at rest
+ * starts its launch frames; on the second of them a missile leaves from 11 lines
+ * above it ($4966) and flies straight up ($4E50). */
+static void update_launchers(uint8_t pressed)
+{
+	uint8_t i, j;
+
+	x2_game.flame++;
+	for (i = 0; i < x2_game.launchers; i++)
+	{
+		if (x2_game.launch_step[i] && ++x2_game.launch_step[i] == X2_LAUNCH_STEPS)
+			x2_game.launch_step[i] = 0;
+		if (x2_game.launch_step[i] == 2)
+		{
+			for (j = 0; j < X2_MAX_SHOTS; j++)
+				if (!x2_game.shots[j].active)
+				{
+					x2_game.shots[j].active = 1;
+					x2_game.shots[j].kind = X2_SHOT_MISSILE;
+					x2_game.shots[j].age = 0;
+					x2_game.shots[j].frame = x2_missile_frames[0];
+					x2_game.shots[j].damage = X2_MISSILE_DAMAGE;
+					x2_game.shots[j].dx = 0;
+					x2_game.shots[j].dy = -X2_MISSILE_SPEED;
+					x2_game.shots[j].x = x2_game.ship_x + launcher_dx[i];
+					x2_game.shots[j].y = x2_game.ship_y + launcher_dy[i] - 11;
+					break;
+				}
+		}
+		else if (pressed && x2_game.launch_step[i] == 0)
+			x2_game.launch_step[i] = 1;
+	}
+}
+
 /* $43B8: the standard gun fires a pair of shots straight up, one volley per press. */
 static void fire_gun(uint8_t pad)
 {
+	update_launchers((pad & X2_PAD_FIRE) && !x2_game.fire_held);
 	if ((pad & X2_PAD_FIRE) && !x2_game.fire_held)
 	{
 		spawn_shot(0, -X2_SHOT_SPEED, -5, -12, x2_gun_frames[x2_game.gun_level], x2_game.gun_level);
@@ -1493,8 +1555,9 @@ static void fire_gun(uint8_t pad)
  * background does not stop shots.) */
 static void move_shots(void)
 {
+	const struct x2_frame *f;
 	struct x2_enemy *e;
-	int16_t x, y;
+	int16_t x, y, x2, y2;
 	uint8_t i, j;
 
 	for (i = 0; i < X2_MAX_SHOTS; i++)
@@ -1503,24 +1566,33 @@ static void move_shots(void)
 			continue;
 		x2_game.shots[i].x += x2_game.shots[i].dx;
 		x2_game.shots[i].y += x2_game.shots[i].dy;
-		x = x2_game.shots[i].x;
-		y = x2_game.shots[i].y;
+		x = x2 = x2_game.shots[i].x;
+		y = y2 = x2_game.shots[i].y;
 		if ((uint16_t)x >= 0x138 || (uint16_t)y >= 0xc0)
 		{
 			x2_game.shots[i].active = 0;
 			continue;
 		}
+		if (x2_game.shots[i].kind == X2_SHOT_MISSILE)  /* $4E50: its frame's box, not its position */
+		{
+			x2_game.shots[i].frame = x2_missile_frames[(++x2_game.shots[i].age >> 1) & 3];
+			f = game_frame(x2_game.shots[i].frame);
+			x += f->box_x - f->hot_x;
+			y += f->box_y - f->hot_y;
+			x2 = x + f->box_w - 1;
+			y2 = y + f->box_h - 1;
+		}
 		for (j = 0; j < X2_MAX_ENEMIES; j++)
 		{
 			e = &x2_game.enemies[j];
-			if (e->active && x >= e->x1 && x <= e->x2 && y >= e->y1 && y <= e->y2)
+			if (e->active && x2 >= e->x1 && x <= e->x2 && y2 >= e->y1 && y <= e->y2)
 			{
 				x2_game.shots[i].active = 0;
 				hit_enemy(j, x2_game.shots[i].damage);
 				break;
 			}
 		}
-		if (x2_game.shots[i].active && hit_snakes(x, y, x, y, 1))
+		if (x2_game.shots[i].active && hit_snakes(x, y, x2, y2, 1))
 			x2_game.shots[i].active = 0;
 	}
 }

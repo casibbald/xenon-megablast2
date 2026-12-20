@@ -33,6 +33,12 @@
 #define X2_LIVES           3     /* $CCA */
 #define X2_WEAPON_MAX      2     /* $32 of the standard gun and the rear shot */
 #define X2_NO_WEAPON       0xffu
+#define X2_MAX_LAUNCHERS   4     /* $2BBC: four places beside the ship */
+#define X2_LAUNCH_STEPS    5     /* $2FE2: at rest, then four frames; the missile leaves on the second */
+#define X2_MISSILE_SPEED   10    /* $4E5C */
+#define X2_MISSILE_DAMAGE  2     /* $7AEE */
+#define X2_SHOT_POINT      0     /* a shot hits with its position ($3950) */
+#define X2_SHOT_MISSILE    1     /* a missile hits with its frame's box ($38C4) */
 #define X2_TRACKED_WAVES   8
 #define X2_SNAKES          5     /* $5004C: worms in the arena at once */
 #define X2_SNAKE_CELLS     16
@@ -54,6 +60,8 @@ struct x2_shot
 {
 	uint8_t  active;
 	uint8_t  damage;          /* $42 + $7AF4: the weapon's power level + 1 */
+	uint8_t  kind;            /* X2_SHOT_POINT or X2_SHOT_MISSILE */
+	uint8_t  age;             /* ticks flown: a missile's picture changes every second tick */
 	uint16_t frame;
 	int16_t  x, y;
 	int8_t   dx, dy;
@@ -150,6 +158,10 @@ struct x2_game_state
 	uint8_t  gun_level;       /* $42 of the standard gun: 0..2 */
 	uint8_t  rear_level;      /* rear shot: 0..2, X2_NO_WEAPON = not fitted */
 	uint8_t  saved_gun, saved_rear;   /* $CAA: as they were at the restart point */
+	uint8_t  launchers;       /* side launchers fitted, 0..4 ($C6C) */
+	uint8_t  saved_launchers;
+	uint8_t  launch_step[X2_MAX_LAUNCHERS];   /* 0 at rest, 1..4 while launching */
+	uint8_t  flame;           /* frame of the launchers' flames: one tick each ($30DE) */
 	uint32_t cash, saved_cash;        /* $C9A, $CA6: credits for the shop */
 	uint8_t  midway_done;     /* $DA2 */
 	uint8_t  game_over;       /* ticks left of the pause after the last life */
@@ -188,6 +200,7 @@ int16_t  game_enemy_y(uint8_t slot);
 int16_t  game_bullet_x(uint8_t slot);
 int16_t  game_bullet_y(uint8_t slot);
 uint8_t  game_snake_part(uint8_t n, uint8_t k, uint16_t *frame, int16_t *x, int16_t *y);
+uint8_t  game_launcher(uint8_t n, uint16_t *pod, uint16_t *flame, int16_t *x, int16_t *y);
 void     game_ship_box(int16_t *box);                     /* x1, y1, x2, y2 on screen */
 
 #endif

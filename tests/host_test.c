@@ -131,7 +131,24 @@ static void frame_box(unsigned frame, int x, int y, int *box)
 }
 
 static int max_enemies, max_bullets, max_blasts;
-static long parts_seen;
+static long parts_seen, missiles_seen;
+static int fit_launchers;         /* side launchers a scenario starts with */
+
+/* Is shot j touching this box?  A shot counts by its position, a missile by the box of
+ * its frame - worked out here from the frame tables, not by the game's own code. */
+static int shot_touches(int j, const int *box)
+{
+	const struct x2_shot *sh = &x2_game.shots[j];
+	int own[4];
+
+	if (!sh->active)
+		return 0;
+	if (sh->kind != X2_SHOT_MISSILE)
+		return sh->x >= box[0] && sh->x <= box[2] && sh->y >= box[1] && sh->y <= box[3];
+	frame_box(sh->frame, sh->x, sh->y, own);
+	return own[2] >= box[0] && own[0] <= box[2] && own[3] >= box[1] && own[1] <= box[3];
+}
+
 
 static const char *check_objects(void)
 {
@@ -183,8 +200,7 @@ static const char *check_objects(void)
 		if (!x2_game.dying && box[2] >= ship[0] && box[0] <= ship[2] && box[3] >= ship[1] && box[1] <= ship[3])
 			return "an enemy is left touching the ship";
 		for (j = 0; j < X2_MAX_SHOTS; j++)
-			if (x2_game.shots[j].active && x2_game.shots[j].x >= box[0] && x2_game.shots[j].x <= box[2]
-			    && x2_game.shots[j].y >= box[1] && x2_game.shots[j].y <= box[3])
+			if (shot_touches(j, box))
 				return "a shot is left inside an enemy";
 	}
 	if (n > max_enemies)
@@ -209,8 +225,7 @@ static const char *check_objects(void)
 			if (!x2_game.dying && box[2] >= ship[0] && box[0] <= ship[2] && box[3] >= ship[1] && box[1] <= ship[3])
 				return "a worm part is left touching the ship";
 			for (j = 0; j < X2_MAX_SHOTS; j++)
-				if (x2_game.shots[j].active && x2_game.shots[j].x >= box[0] && x2_game.shots[j].x <= box[2]
-				    && x2_game.shots[j].y >= box[1] && x2_game.shots[j].y <= box[3])
+				if (shot_touches(j, box))
 					return "a shot is left inside a worm part";
 		}
 	}
@@ -240,8 +255,19 @@ static const char *check_objects(void)
 	    || x2_game.lives == 0 || x2_game.lives > X2_LIVES)
 		return "ship energy or lives out of range";
 	if (x2_game.gun_level > X2_WEAPON_MAX || (x2_game.rear_level > X2_WEAPON_MAX && x2_game.rear_level != X2_NO_WEAPON)
-	    || x2_game.speedup > 2)
+	    || x2_game.speedup > 2 || x2_game.launchers > X2_MAX_LAUNCHERS)
 		return "a weapon or the speed is beyond its top level";
+	for (i = 0; i < X2_MAX_LAUNCHERS; i++)
+		if (x2_game.launch_step[i] >= X2_LAUNCH_STEPS || (i >= x2_game.launchers && x2_game.launch_step[i]))
+			return "a side launcher is in a state it cannot have";
+	for (i = 0; i < X2_MAX_SHOTS; i++)
+		if (x2_game.shots[i].active && x2_game.shots[i].kind == X2_SHOT_MISSILE)
+		{
+			missiles_seen++;
+			if (!x2_game.launchers || x2_game.shots[i].damage != X2_MISSILE_DAMAGE || x2_game.shots[i].dx
+			    || x2_game.shots[i].dy != -X2_MISSILE_SPEED)
+				return "a missile without a launcher, or not flying as a missile does";
+		}
 	return NULL;
 }
 
@@ -257,8 +283,9 @@ static void run(const char *name, uint8_t (*input)(long tick), long ticks)
 	x2_game.deaths = x2_game.game_overs = x2_game.waves_started = x2_game.spawned = x2_game.killed = 0;
 	x2_game.escaped = x2_game.dropped = x2_game.bullets_lost = x2_game.collected = 0;
 	max_enemies = max_bullets = max_blasts = 0;
-	parts_seen = 0;
+	parts_seen = missiles_seen = 0;
 	game_start_level(level_no);
+	x2_game.launchers = x2_game.saved_launchers = fit_launchers;   /* as if collected before the first restart point */
 	if (overlaps_pixels(x2_game.ship_x, x2_game.ship_y, x2_game.scroll_y))
 	{
 		printf("FAIL %s: start position is inside scenery\n", name);
@@ -305,6 +332,15 @@ static void run(const char *name, uint8_t (*input)(long tick), long ticks)
 		printf("FAIL %s: %u enemies did not fit in the pool\n", name, x2_game.dropped);
 		failures++;
 	}
+	if (fit_launchers)
+	{
+		printf("            %d side launchers fitted: missile-ticks %ld\n", fit_launchers, missiles_seen);
+		if (!missiles_seen)
+		{
+			printf("FAIL %s: the side launchers never fired\n", name);
+			failures++;
+		}
+	}
 	printf("%-11s %6ld ticks: ship (%3d,%3d) x %3d..%3d scroll %4u rewinds %5u crushed %u shot-ticks %ld\n", name, ticks,
 	       x2_game.ship_x, x2_game.ship_y, min_x, max_x, x2_game.scroll_y, x2_game.rewinds, x2_game.crushed, live);
 	printf("            lives lost %u, games %u, waves started %u, enemies %u (shot or rammed %u, flew off %u); most at once: %d enemies, %d bullets, %d explosions\n",
@@ -328,7 +364,7 @@ static void tour(void)
 	x2_game.deaths = x2_game.game_overs = x2_game.waves_started = x2_game.spawned = x2_game.killed = 0;
 	x2_game.escaped = x2_game.dropped = x2_game.bullets_lost = x2_game.collected = 0;
 	max_enemies = max_bullets = max_blasts = 0;
-	parts_seen = 0;
+	parts_seen = missiles_seen = 0;
 	game_start_level(level_no);
 	last = x2_game.scroll_y;
 	for (t = 0; t < 60000 && x2_game.scroll_y > 16; t++)
@@ -375,8 +411,8 @@ static void tour(void)
 	       x2_game.scroll_y, moved, x2_game.waves_started, levels[level_no - 1]->n_waves, x2_game.crushed);
 	printf("            objects %u (shot or rammed %u, flew off %u); most at once: %d enemies, %d bullets, %d explosions; bullets not fired for want of a sprite: %u\n",
 	       x2_game.spawned, x2_game.killed, x2_game.escaped, max_enemies, max_bullets, max_blasts, x2_game.bullets_lost);
-	printf("            worm parts checked %ld; collected %u things; at the end: cash %lu, gun level %u, rear shot %s, speed-ups %u, score %lu\n",
-	       parts_seen, x2_game.collected, (unsigned long)x2_game.cash, x2_game.gun_level,
+	printf("            worm parts checked %ld, missiles %ld; collected %u things; launchers %u; at the end: cash %lu, gun level %u, rear shot %s, speed-ups %u, score %lu\n",
+	       parts_seen, missiles_seen, x2_game.collected, x2_game.launchers, (unsigned long)x2_game.cash, x2_game.gun_level,
 	       x2_game.rear_level == X2_NO_WEAPON ? "no" : "yes", x2_game.speedup, (unsigned long)x2_game.score);
 }
 
@@ -415,6 +451,11 @@ int main(int argc, char *argv[])
 	run("hold up", hold_up, 5000);
 	run("up + fire", up_and_fire, 5000);
 	run("random", random_pad, 200000);
+	fit_launchers = 1;
+	run("1 launcher", up_and_fire, 5000);
+	fit_launchers = X2_MAX_LAUNCHERS;
+	run("4 launchers", random_pad, 200000);
+	fit_launchers = 0;
 	tour();
 	printf(failures ? "FAILED: %ld bad ticks\n" : "OK: no ship/scenery overlap, no shot or enemy contact left standing, pools and tables in range\n", failures);
 	return failures ? 1 : 0;

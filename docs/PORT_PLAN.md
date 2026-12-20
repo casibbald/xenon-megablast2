@@ -142,10 +142,9 @@ read the same data files and follow the same core as its reference.
 1. Done: attack-wave, animation and flight-path tables; player, shots, wave enemies,
    bullets, explosions and their collisions; level 1's fixed creatures; lives and
    restart points; status panel; capsules, pick-ups (speed, energy, rear shot, power,
-   zapper), credit bubbles; the mid-level scroll event; the arena worms before the
+   zapper, side launcher with its missiles - every kind level 1 holds), credit bubbles; the mid-level scroll event; the arena worms before the
    shop (a shot part goes up in a small explosion; the original throws it off as debris).
-2. Still to do for level 1: the shop, the side
-   launcher pick-up, the end-of-level boss and the change of level, game-over and
+2. Still to do for level 1: the shop, the end-of-level boss and the change of level, game-over and
    continue screens, the star field, sound.
 3. Run it on the real F256K and fix what the hardware shows.
 4. Levels 2-5 as separate builds or loaded from the SD card.

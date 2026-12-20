@@ -36,6 +36,7 @@ def main():
     ship = export.ship_frames(main_img, main_index)
     gun = export.shot_frame_ids(main_img, main_index, export.SHOT_FORWARD)
     rear = export.shot_frame_ids(main_img, main_index, export.SHOT_REAR)
+    launcher = export.launcher_frames(main_img, main_index)
     report = [dict(common_sprite_frames=len(frames), sprite_bytes=size, oversize_sprites=oversize)]
     levels = []
     for n in range(1, 6):
@@ -49,10 +50,11 @@ def main():
     # The C tables only list the sprite frames the game data names, renumbered without gaps:
     # the ones every level needs first (from the main program), then the level's own.
     used = [enemies.frames_used(en) for _, _, en in levels]
-    main_used = sorted({0, *ship, *gun, *rear} | {f for u in used for f in u if f < len(main_index)})
+    main_used = sorted({0, *ship, *gun, *rear, *(f for part in launcher for f in part)} | {f for u in used for f in u if f < len(main_index)})
     main_map = {f: i for i, f in enumerate(main_used)}
     export.write_common_header(os.path.join(a.src, "gen_common.h"), [main_index[f] for f in main_used],
                                [main_map[f] for f in ship], [main_map[f] for f in gun], [main_map[f] for f in rear],
+                               [[main_map[f] for f in part] for part in launcher],
                                enemies.sine_table(main_img), *enemies.bullet_directions(main_img))
     for (n, lv, en), u in zip(levels, used):
         own = sorted(f for f in u if f >= len(main_index))

@@ -290,8 +290,19 @@ sheets are in memory order and mostly unnamed.
   +40; 4 rear shot (`$5A3C`, weapon `$44`, one shot straight back per press, or one
   level more if already fitted); 6 one level more for the weakest weapon that is not at
   its top level (`$5126`); 18 zapper - everything in the enemy list is hit with `$7F`
-  (`$5190`). Level 1 also has one index 7 (side launcher `$34`, routine `$4902`, not
-  ported). The other levels use 3, 5, 13 and 16 as well.
+  (`$5190`); 7 side launcher (below). The other levels use 3, 5, 13 and 16 as well.
+  Level 1's seven capsules hold, in the order they are met: speed-up, speed-up, power,
+  rear shot, zapper (scroll 2176), energy +20 (1216), side launcher (512).
+* **Side launcher** (`$5C70`): weapon `$34`, update `$4902`, in the next free of four
+  places beside the ship (`$2BBC`; offsets at `$2BD0`: -26,16 then 26,16 then -44,24
+  then 44,24). A second object (`$44E8`, animation `$30DE`) draws its flame at the same
+  place. A press of fire while the pod shows its frame at rest starts the launch
+  frames (`$2FE2`, one tick each); on the second one a missile (`$4E50`, animation
+  `$307E`, two ticks a frame) leaves from 11 lines above the pod. The missile climbs
+  10 lines a tick, is tested with the box of its frame against the enemy list
+  (`$38C4`) and does 2 damage (`$7AEE`).
+* When play resumes after a lost life the weapons are fitted again from the list saved
+  at the restart point (`$755E`), so anything collected after that point is lost.
 * Weapons are objects in seven slots at `$C66`; the standard gun and the rear shot have
   levels 0-2 (`$42`, top level in `$32`). A shot's damage is its weapon's level + 1 and
   its picture comes from the table at `$2FBE` (three per weapon).
