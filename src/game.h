@@ -44,7 +44,23 @@
 #define X2_SNAKE_CELLS     16
 #define X2_CELL_TICKS      20    /* $5008E: length of a hole's animation */
 #define X2_GAME_OVER_TICKS 45    /* only when nothing takes over at game_over (main.c does) */
-#define X2_LEVEL_DONE_TICKS 45   /* provisional: the original goes to the shop and the next level */
+#define X2_LEVEL_DONE_TICKS 45   /* provisional: the original goes straight to the shop and the next level */
+#define X2_FIRE_PERIOD     8     /* $C62: ticks between volleys while fire is held, for the standard gun */
+#define X2_AUTOFIRE_MAX    4     /* $5160 */
+#define X2_LIVES_MAX       9     /* $11172: the shop sells no more */
+#define X2_SHOP_MID        1     /* the shop half-way through a level */
+#define X2_SHOP_END        2     /* and the one after it; after level 5 the shopkeeper says goodbye instead */
+/* What the shop sells, by the original's numbers ($10EAC).  The port's game has these: */
+#define X2_ITEM_ADVICE     2
+#define X2_ITEM_SPEEDUP    3
+#define X2_ITEM_HEALTH_1   4
+#define X2_ITEM_AUTOFIRE   5
+#define X2_ITEM_HEALTH_2   7
+#define X2_ITEM_REAR_SHOT  8
+#define X2_ITEM_POWERUP    12
+#define X2_ITEM_CANNON     15
+#define X2_ITEM_EXTRA_LIFE 22
+#define X2_ITEM_PROTECTION 24
 
 /* Level 1's end creature.  Places are from the top-left corner of its block. */
 #define X2_BOSS_ASLEEP     1     /* made with the level ($508A8), not yet reached */
@@ -194,7 +210,13 @@ struct x2_game_state
 	uint16_t crushed;         /* times the ship ran out of history while stuck (kept across restarts) */
 	uint16_t rewinds;         /* rewind steps taken (kept across restarts) */
 	struct x2_history history[X2_HISTORY];
-	uint8_t  fire_held;       /* fire was down last tick: one volley per press */
+	uint8_t  fire_held;       /* fire was down last tick: a press is a volley */
+	int8_t   fire_count;      /* $C60: counts down while fire is held; at 0 another volley */
+	uint8_t  autofire;        /* $C64: what it counts down by, 1..4 */
+	uint8_t  protection;      /* $D99: bought in the shop; what hurts the ship costs half, until the next shop */
+	uint8_t  shop_due;        /* $A6C: X2_SHOP_MID when the ship has passed the midway line; whoever runs the shop clears it */
+	uint16_t price_limit;     /* $9FA: the dearest thing the next shop sells */
+	uint8_t  advice[2];       /* how often advice was bought in this level's shops: half-way, at the end ($CF2, $CFE) */
 	struct x2_shot shots[X2_MAX_SHOTS];
 	int16_t  scroll_delta;    /* $CD8: pixels the level moved this tick */
 	uint16_t wave_mark;       /* $CD2: lowest scroll position the wave triggers have seen */
@@ -238,6 +260,7 @@ struct x2_game_state
 	uint16_t game_overs;      /* times the last life was lost */
 	uint16_t waves_started, spawned, killed, escaped;
 	uint16_t collected;       /* capsule contents and bubbles picked up */
+	uint16_t volleys;         /* times the gun fired */
 	uint16_t dropped;         /* enemies that should have appeared but the pool had no room for */
 	uint16_t bullets_lost;    /* enemy bullets not fired because all bullet sprites were in use */
 };
@@ -249,6 +272,12 @@ void    game_enter_level(uint8_t level);              /* the next level of a gam
 void    game_tick(uint8_t pad);
 void    game_resume_at(int16_t x, uint16_t scroll);  /* as after losing a life */
 void    game_continue(void);                         /* after the last life: three more, score 0, on from the restart point */
+/* for the shop (shop.c) */
+uint8_t game_shop_carried(uint8_t n, uint8_t *item, uint8_t *level);   /* the n-th thing on the ship that can be sold; 0 = no more */
+void    game_shop_sell(uint8_t item);
+uint8_t game_shop_room(uint8_t item);                /* $11024: 1 if the ship can take it */
+void    game_shop_buy(uint8_t item);                 /* $10E2E */
+void    game_shop_done(void);                        /* $3DA2: what the ship has now is what it restarts with */
 uint8_t game_ship_hits_background(int16_t x, int16_t y);
 const struct x2_frame *game_frame(uint16_t frame);        /* main program frames first, then the level's */
 uint16_t game_main_frames(void);

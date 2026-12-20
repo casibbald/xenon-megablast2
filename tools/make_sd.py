@@ -6,6 +6,7 @@
     build/sd/x2front.bin   fonts and logo of the front end, loaded after the intro
     build/sd/x2game.bin    the sprites every level uses, loaded with the first level
     build/sd/x2levN.bin    tiles, map, sprites and tables of level N
+    build/sd/x2shop.bin    the shop: its code, its screen and what moves on it
 
 Run by "make f256k" after oscar64 has compiled the program and each level's tables.
 """
@@ -31,7 +32,7 @@ def main():
     with open(os.path.join(a.build, "xenon2.raw.map")) as fh:
         linker_map = fh.read()
     files = {layout.FILE_INTRO: pack.intro(a.assets, program, linker_map), layout.FILE_FRONT: pack.front(a.assets),
-             layout.FILE_GAME: pack.game(a.assets)}
+             layout.FILE_GAME: pack.game(a.assets), layout.FILE_SHOP: pack.shop(a.assets, program, linker_map)}
     for n in range(1, 6):
         with open(os.path.join(a.build, f"level{n}.raw.pgz"), "rb") as fh:
             files[layout.FILE_LEVEL % n] = pack.level(a.assets, n, fh.read())

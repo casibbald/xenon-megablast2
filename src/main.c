@@ -3,6 +3,7 @@
 #include "game.h"
 #include "intro.h"
 #include "platform.h"
+#include "shop.h"
 #include "x2_formats.h"
 
 #define X2_SHIP_SLOT        0
@@ -100,6 +101,17 @@ static void enter(uint8_t level, uint8_t new_game)
 	get_ready();
 }
 
+/* $7CF8: the shop, half-way through a level and after it.  It is a stage of its own:
+ * loaded when it opens, and afterwards the level's display is put back. */
+static void shop(uint8_t kind)
+{
+	plat_shop_enter();
+	plat_tables(X2_TABLES_SHOP);
+	shop_run(kind);
+	plat_tables(X2_TABLES_MAIN);
+	plat_shop_leave(kind == X2_SHOP_MID);
+}
+
 int main(int argc, char *argv[])
 {
 	uint8_t on;
@@ -129,8 +141,11 @@ int main(int argc, char *argv[])
 				if (on)
 					game_continue();
 			}
-			else if (x2_game.level_done == 1)    /* $7E58: the level is finished (the shop would come first) */
+			else if (x2_game.shop_due)           /* the ship has passed the midway line */
+				shop(X2_SHOP_MID);
+			else if (x2_game.level_done == 1)    /* the level is finished: the shop, then the next one ($7E58) */
 			{
+				shop(X2_SHOP_END);
 				if (x2_game.level == X2_LEVELS)
 				{
 					front_credits++;             /* $7DF0: a credit for the whole round, */

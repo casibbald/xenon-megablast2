@@ -707,6 +707,78 @@ static void end_creature(void)
 /* Lost lives: after each but the last, play has resumed at the restart point and says
  * so (main.c then shows "get ready"); after the last the game is over until someone
  * takes the offer to continue, which gives three lives, no score and the same place. */
+/* Fire held ($6C40): a volley for the press, the next seven ticks later and then every
+ * eighth; with autofire bought once, every fourth; a lost life sets it back ($7C5C).
+ * And what the shop needs of the game: at the midway line the shop is due and sells
+ * nothing dearer than the level allows ($7D36); protection halves what hurts ($65AA). */
+void game_test_hurt(uint8_t damage);
+
+static void fire_and_shop(void)
+{
+	const struct x2_level_data *lv = levels[level_no - 1];
+	uint16_t before;
+	int16_t energy;
+	int t, bad = 0;
+
+	memcpy(map, first_map, (size_t)map_len);
+	game_start_level(level_no);
+	before = x2_game.volleys;
+	for (t = 0; t < 33; t++)
+	{
+		x2_game.energy = X2_SHIP_ENERGY;
+		game_tick(X2_PAD_FIRE);
+		if ((x2_game.volleys != before) != (t == 0 || t % 8 == 7))
+			bad |= 1;
+		before = x2_game.volleys;
+	}
+	game_tick(0);
+	game_shop_buy(X2_ITEM_AUTOFIRE);
+	for (t = 0; t < 33; t++)
+	{
+		x2_game.energy = X2_SHIP_ENERGY;
+		game_tick(X2_PAD_FIRE);
+		if ((x2_game.volleys != before) != (t == 0 || t % 4 == 3))
+			bad |= 2;
+		before = x2_game.volleys;
+	}
+	if (!game_shop_room(X2_ITEM_AUTOFIRE) || (game_shop_buy(X2_ITEM_AUTOFIRE), game_shop_room(X2_ITEM_AUTOFIRE)))
+		bad |= 4;                                  /* the shop sells it up to the third level */
+	if (game_shop_room(X2_ITEM_HEALTH_1) || !game_shop_room(X2_ITEM_REAR_SHOT) || !game_shop_room(X2_ITEM_CANNON))
+		bad |= 8;
+	game_shop_buy(X2_ITEM_PROTECTION);
+	energy = x2_game.energy;
+	game_test_hurt(8);
+	if (x2_game.energy != energy - 4 || game_shop_room(X2_ITEM_PROTECTION))
+		bad |= 16;
+	if (lv->midway_y)
+	{
+		x2_game.cash = 0;
+		x2_game.scroll_y = lv->midway_y;           /* the ship is above the line on the next tick */
+		x2_game.ship_y = 0;
+		x2_game.energy = X2_SHIP_ENERGY;
+		game_tick(0);
+		if (x2_game.shop_due != X2_SHOP_MID || x2_game.price_limit != lv->cash_mid || x2_game.cash < lv->cash_mid
+		    || x2_game.protection)
+			bad |= 32;
+		game_shop_done();
+		if (x2_game.shop_due || x2_game.saved_cash != x2_game.cash)
+			bad |= 64;
+	}
+	x2_game.energy = 0;
+	game_tick(0);
+	for (t = 0; t < 400 && !x2_game.resumed; t++)
+		game_tick(0);
+	if (x2_game.autofire != 1)
+		bad |= 128;
+	printf("fire and shop: held fire repeats every 8 ticks, every 4 with autofire; the shop's rules for the ship%s\n",
+	       bad ? "" : ": as the original's");
+	if (bad)
+	{
+		printf("FAIL fire and shop: checks %d\n", bad);
+		failures++;
+	}
+}
+
 static void lives_and_continue(void)
 {
 	long t;
@@ -842,6 +914,7 @@ int main(int argc, char *argv[])
 	fit_launchers = 0;
 	tour();
 	end_creature();
+	fire_and_shop();
 	lives_and_continue();
 	end_without_creature();
 	printf("            the core changed table set %ld times\n", table_switches);

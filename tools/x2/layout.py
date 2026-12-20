@@ -44,6 +44,17 @@ INTRO_FULL_ADDR = 0x1C000                   # the four logos at full size
 INTRO_PICTURE_ADDR = 0x24000                # 320 x 94
 INTRO_LOGO_SIZES = ((64, 133), (80, 103), (80, 81), (96, 75))
 
+# The shop is loaded over the level's tiles, which are read again from the level's file
+# when it is left: its code is a block read through slot 5, its pictures fill the rest,
+# and its screen goes straight into the front end's picture.  The shopkeeper's window is
+# kept in the front end's work space while his doors are over it.
+SHOP_CODE_ADDR = 0x1A000
+SHOP_LINK_ADDR = 0x2A000                    # what oscar64 links it for: the intro has $1A000; it reads the same through the slot
+FRONT_TOP = 20                              # the picture's 200 lines are in the middle of the display's 240
+SHOP_DATA = ((0x10000, 0x1A000), (0x1C000, 0x26000))
+SHOP_NOISE_ROWS = 60                        # rows of interference to take 28 from
+SHOP_WINDOW = 96 * 96
+
 TABLES_SLOT = 5
 SLOT_ADDR = TABLES_SLOT * BLOCK             # $A000: where a table block is read
 
@@ -66,6 +77,7 @@ FILE_INTRO = "x2intro.bin"                  # the intro's font, logos and title 
 FILE_FRONT = "x2front.bin"                  # fonts and logo of the front end
 FILE_GAME = "x2game.bin"                    # the sprites every level uses
 FILE_LEVEL = "x2lev%d.bin"                  # tiles, map, sprites and tables of a level
+FILE_SHOP = "x2shop.bin"                    # the shop: its code, its screen and what moves on it
 PACK_MAGIC = b"X2P1"
 
 
@@ -90,6 +102,9 @@ def check():
             or INTRO_CODE_ADDR + BLOCK > INTRO_FULL_ADDR or INTRO_FULL_ADDR + logos > INTRO_PICTURE_ADDR
             or INTRO_PICTURE_ADDR + 320 * 94 > TABLES_MAIN_ADDR or INTRO_CODE_ADDR % 0x10000 != SLOT_ADDR):
         raise ValueError("layout: the intro's pieces do not fit")
+    if (SHOP_CODE_ADDR % 0x10000 != SLOT_ADDR or SHOP_LINK_ADDR % 0x10000 != SLOT_ADDR or SHOP_LINK_ADDR == INTRO_CODE_ADDR or SHOP_DATA[0][0] < TILES_ADDR or SHOP_DATA[0][1] > SHOP_CODE_ADDR
+            or SHOP_DATA[1][0] < SHOP_CODE_ADDR + BLOCK or SHOP_DATA[1][1] > TILES_ADDR + TILES_SIZE or SHOP_WINDOW > 208 * 54):
+        raise ValueError("layout: the shop's pieces do not fit")
     for addr in (TABLES_MAIN_ADDR, TABLES_PATHS_ADDR, TABLES_SOLID_ADDR):
         if addr % BLOCK:
             raise ValueError("layout: a table block is not on a block boundary")
@@ -129,10 +144,15 @@ def write_header(path):
         d("X2_FRONT_FONT_ADDR", a(FRONT_FONT_ADDR)), d("X2_FRONT_SMALL_ADDR", a(FRONT_SMALL_ADDR)), d("X2_FRONT_LOGO_ADDR", a(FRONT_LOGO_ADDR)),
         d("X2_FRONT_STRIP_ADDR", a(FRONT_STRIP_ADDR), "work space: a line of text at full size"),
         d("X2_FRONT_TEMP_ADDR", a(FRONT_TEMP_ADDR), "work space: the rows of a picture being scaled"), "",
+        "/* the shop: over the level's tiles, which are read again afterwards */",
+        d("X2_SHOP_LINK_ADDR", f"0x{SHOP_LINK_ADDR:x}", "the address its code is linked for"), d("X2_SHOP_LINK_END", f"0x{SHOP_LINK_ADDR + BLOCK:x}"),
+        d("X2_FRONT_TOP", FRONT_TOP, "display lines above the picture's 200"),
+        d("X2_TABLES_SHOP_BLOCK", f"0x{SHOP_CODE_ADDR // BLOCK:x}"),
+        d("X2_SHOP_WINDOW_ADDR", a(FRONT_TEMP_ADDR), "the shopkeeper's window, 96 x 96, while his doors are over it"), "",
         "/* files on the SD card, beside the program */",
         d("X2_FILE_INTRO", f'"{FILE_INTRO}"'), d("X2_FILE_FRONT", f'"{FILE_FRONT}"'), d("X2_FILE_GAME", f'"{FILE_GAME}"'),
         d("X2_FILE_LEVEL", f'"{FILE_LEVEL % 0}"', "the digit at X2_FILE_LEVEL_DIGIT is the level"),
-        d("X2_FILE_LEVEL_DIGIT", FILE_LEVEL.index("%")),
+        d("X2_FILE_LEVEL_DIGIT", FILE_LEVEL.index("%")), d("X2_FILE_SHOP", f'"{FILE_SHOP}"'),
         d("X2_PACK_MAGIC", '"' + PACK_MAGIC.decode() + '"'), "", "#endif"]
     with open(path, "w") as fh:
         fh.write("\n".join(lines) + "\n")

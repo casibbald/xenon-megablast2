@@ -49,6 +49,7 @@ void    plat_hide_sprite(uint8_t slot);
 #define X2_TABLES_FRONT  2     /* the front end (front.h): main.c asks for it around every call into it */
 #define X2_TABLES_SOLID  3
 #define X2_TABLES_INTRO  4     /* the intro (intro.h), likewise */
+#define X2_TABLES_SHOP   5     /* the shop (shop.h), likewise, while the shop is loaded */
 void    plat_tables(uint8_t set);
 #ifdef X2_TEST_TABLES             /* host test: reached through a pointer, so the test can fence the set off */
 extern const struct x2_frame *x2_test_main_frames;
@@ -66,6 +67,14 @@ void    plat_pic_copy(uint32_t from, uint32_t to, uint16_t width, uint16_t heigh
 void    plat_pic_fill(uint32_t to, uint16_t width, uint16_t height, uint16_t stride);   /* with 0 */
 uint8_t plat_pic_peek(uint32_t at);
 void    plat_pic_poke(uint32_t at, uint8_t value);
+
+/* The shop (shop.c) is a picture too, with sprites over it: cells of 16 x 16 or 32 x 32
+ * pixels in picture memory, 0 = see-through, 1..15 the picture's colours, 16 black.
+ * Its screen and what it is made from are a stage of their own: */
+void    plat_shop_enter(void);                   /* nothing on show; the shop's screen is put in the picture and its pieces in memory */
+void    plat_shop_show(uint8_t on);              /* 1: the picture with its sprites, none of them showing yet */
+void    plat_shop_sprite(uint8_t n, uint32_t cell, uint8_t size, int16_t x, int16_t y);   /* size 16 or 32, 0 = not shown; x, y in the picture */
+void    plat_shop_leave(uint8_t level_goes_on);  /* back to the game's display; 1: with the level as it was */
 
 /* Level data the core reads. */
 uint16_t       plat_map_tile(uint8_t col, uint16_t row);  /* tile id of a map cell, 0 = empty */

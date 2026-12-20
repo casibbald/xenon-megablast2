@@ -12,7 +12,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from x2 import audio, enemies, export, gfx, intro, layout, title  # noqa: E402
+from x2 import audio, enemies, export, gfx, intro, layout, shop, title  # noqa: E402
 
 
 def main():
@@ -41,10 +41,11 @@ def main():
               title.export(main_img, os.path.join(out, "title"), a.src)]
     with open(os.path.join(a.dir, "bin", "intro_40000.bin"), "rb") as fh:
         report.append(intro.export(fh.read(), os.path.join(out, "intro"), a.src))
-    levels = []
+    levels, modules = [], []
     for n in range(1, 6):
         with open(os.path.join(a.dir, "bin", f"level{n}_4f000.bin"), "rb") as fh:
             data = fh.read()
+        modules.append(data)
         lv = export.export_level(data, os.path.join(out, f"level{n}"), n, enemies.fixed_tile_words(data, n),
                                  enemies.boss_tile_words(data, n) - enemies.map_tile_words(data, n))
         en = enemies.convert(main_img, data, export.frame_ids(main_index, lv["frame_index"]), n, lv.pop("tile_ids"))
@@ -62,6 +63,7 @@ def main():
     with open(os.path.join(common, "main_sprites_f256.bin"), "wb") as fh:
         fh.write(main_cells)
     report[0].update(frames_in_use=len(main_used), sprite_bytes_in_use=len(main_cells))
+    report.append(shop.export(main_img, modules, os.path.join(out, "shop"), a.src, layout))
     layout.write_header(os.path.join(a.src, "gen_layout.h"))
     export.write_common_header(os.path.join(a.src, "gen_common.h"), main_entries,
                                [main_map[f] for f in ship], [main_map[f] for f in gun], [main_map[f] for f in rear],

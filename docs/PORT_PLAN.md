@@ -111,7 +111,7 @@ runs it.
 
 ### Loading from the SD card
 
-The card holds the program and eight files beside it (`make f256k` puts them all in
+The card holds the program and nine files beside it (`make f256k` puts them all in
 `build/sd/`; copy its contents to the card and start `/- xenon2.pgz`):
 
 | File | Size | Holds | Read |
@@ -120,7 +120,8 @@ The card holds the program and eight files beside it (`make f256k` puts them all
 | `x2intro.bin` | 102 KB | the intro's code, font, four logos (each twice) and title picture | when the program starts |
 | `x2front.bin` | 35 KB | big font, small font, logo | after the intro |
 | `x2game.bin` | 55 KB | the sprites every level uses | with the first level of the first game |
-| `x2lev1.bin` ... `x2lev5.bin` | 88-153 KB | a level's tiles, map, sprites and its three blocks of tables | when a level is entered that is not the one in memory |
+| `x2lev1.bin` ... `x2lev5.bin` | 88-153 KB | a level's tiles, map, sprites and its three blocks of tables | when a level is entered that is not the one in memory; the tiles alone again after a shop half-way |
+| `x2shop.bin` | 146 KB | the shop: its screen, what moves on it, its texts and its code | every time the shop opens |
 
 A file is a list of pieces of memory (`tools/x2/pack.py`): four bytes `X2P1`, then for
 each piece its address and length (three bytes each) and its bytes, then six zero bytes.
@@ -136,7 +137,7 @@ not fit its place). Everything is below 512 KB, so the Jr and the K need nothing
 | Address | Holds | Room | Most used |
 | --- | --- | --- | --- |
 | `$0A000` | the front end's code (RAM block 5) | 8 KB | 5.4 KB |
-| `$10000` | tiles: two Vicky tile sets; before the first level, the intro (font `$10000`, logos `$11C00` and `$1C000`, code `$1A000`, picture `$24000`) | 90 KB | 90 KB (level 4) |
+| `$10000` | tiles: two Vicky tile sets; before the first level, the intro (font `$10000`, logos `$11C00` and `$1C000`, code `$1A000`, picture `$24000`); while the shop is open, the shop (code `$1A000`, pieces either side) | 90 KB | 90 KB (level 4) |
 | `$26000` | the map on show; at `$29000` the end creature's small map | 14.5 KB | all |
 | `$2A000` | the level's sprites | 123 KB | 39 KB now, 120 KB when all of level 4's are in use |
 | `$48000` | the sprites every level uses | 57 KB | 55 KB |
@@ -161,9 +162,12 @@ What is in memory at each stage:
 * **A level**: `x2game.bin` (once) and that level's file, which replaces the level
   before it. Loading shows "LOADING LEVEL n" and then "GET READY PLAYER 1", as the
   original does (`$7E58`).
-* **The shop** (not ported yet): the level has to stay, so its pictures have to share
-  the 4 KB left beside the map copy and whatever of the level sprites' room the level
-  does not use, or take the front end's work space; to be settled when it is decoded.
+* **The shop**: `x2shop.bin`. Its screen goes into the front end's picture, its
+  pieces and its code (7.5 KB, a block at `$1A000` like the intro's) over the level's
+  tiles, and the shopkeeper's window is kept in the front end's work space. The rest
+  of the level stays, so after the shop half-way only the tiles are read again - the
+  first piece of the level's file. Nothing is on show while files are read: about 3
+  seconds going in and 2 coming out in the emulator.
 
 After a finished level the next one is entered with score, lives, cash and weapons
 kept; after level 5 the player gets a credit and level 1 comes again (the original's
@@ -382,6 +386,53 @@ plan is to decode those tables into neutral files once, write the behaviour as a
 portable C core (`src/`), build that core natively for tests, and have the Bevy version
 read the same data files and follow the same core as its reference.
 
+### The shop on the F256
+
+`src/shop.c` is the shop as decoded (reverse-engineering notes, "The shop"), on the
+picture the front end uses.
+
+* The screen comes loaded with everything that stands still (`tools/x2/shop.py` puts
+  it together as `$10520` does). What changes is copied in when it changes: a
+  monitor's cover, interference (rows out of a strip of it) and lit screen; his mouth,
+  eyelids, brows and the seven things in his window, cut to the lines between the
+  doors; doors, shutter and rollers; the mark, the buttons, the cash, each character.
+* Hardware sprites for what lies over other things: the goods on the monitors (20,
+  cells of 16 x 16, a few of 32 x 32), his hand (the part inside his window is copied
+  into a cell of its own each frame), the edges of his doors (12 halves; for the one
+  step at which they are half under the bars, cells with those rows left out).
+* **What it sells**: the game core has speed-up, the two healths, autofire, rear shot,
+  power-up and cannon (the side launcher), and the shop adds advice, extra life and
+  protection. The other fourteen (Nashwan power, mines, side shot, electro ball,
+  double shot, dive, missile launcher, laser, drone, flamer, bomb, homing missile,
+  shades) are weapons and extras the game does not have yet: they show the original's
+  out-of-stock sign and he says "THAT ITEM IS OUT OF STOCK !". Their pictures are not
+  in the file yet either.
+* **What it buys**: a rear shot and cannons. The standard gun is not on offer, as in
+  the original. The order of the monitors is the port's (rear shot, then cannons).
+* A frame is one of the game's ticks (four display frames; the original's three at 50
+  Hz). Measured in Foenijs: 14.95 frames a second while he talks.
+* With held fire now repeating as in the original, the game's own behaviour changed
+  too: every eighth tick, faster with autofire.
+* `tests/shop_test.c` runs three shops with a script at the stick and checks every
+  deal against the original's rules; types every text a second time the original's
+  way on the original program's own font, and compares the window; checks on every
+  frame that the parts of the screen that never change are untouched and that every
+  lit monitor has its sprite. Paying full price for a sold weapon, wrapping a column
+  late, ignoring the level's price limit or the room on the ship, or drawing a
+  character a pixel off each fail it. What the monitors and the shopkeeper look like
+  frame by frame is not compared with a second drawing of the original: that was
+  checked by eye, on pictures of the test's screens and in the emulator.
+* **oscar64**, three more things it would not take: a variable with the name of its
+  struct (it stops without a message), `a ? b ? c : d : e` without brackets, and `?:`
+  inside the arguments of one call in a loop (an assertion in its optimiser fails).
+* Checked in Foenijs. K2 model, the shop half-way (opened by setting the game's "shop
+  due" with a rear shot, two cannons and 5000 in cash): the rear shot sold for 1500
+  with the hand at his chin, advice and a speed-up bought, EXIT; the level came back
+  with every piece of its file in memory again byte for byte, the ship with its
+  cannons and the cash it had left, also after the next lost life. Jr model: the shop
+  after level 1 with nothing to sell, on to level 2; then the goodbye after level 5
+  with the spot on the dark screen, and level 1 again.
+
 ### The intro on the F256
 
 `src/intro.c` is the intro program's sequence (reverse-engineering notes, section 4) on
@@ -435,8 +486,10 @@ of neighbours one DMA copy).
    Loading from the SD card: the program alone is started, and it reads the intro, the
    front end, the common sprites and each level as it needs them; a finished level
    leads to the next. The intro program's sequence: both credits, the title picture,
-   the two music logos.
-2. Still to do for level 1: the shop, the in-game star field, sound; two players.
+   the two music logos. The shop, half-way through a level and after it, with what the
+   game core can deliver; the goodbye after level 5. Held fire repeats, and autofire.
+2. Still to do for level 1: the weapons the shop is out of (each is an object handler
+   of the main program), the in-game star field, sound; two players.
 3. Run it on the real F256K and fix what the hardware shows.
 4. Levels 2-5: their own creatures and end creatures (their maps, waves and paths load
    and play now).

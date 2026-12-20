@@ -6,7 +6,6 @@
  * Runs in the Foenijs web emulator; not yet tried on real hardware. */
 #include "f256lib.h"
 
-#define X2_FRONT_TOP 20          /* the front end's 200 lines sit in the middle of the display's 240 */
 
 /* Build with oscar64's default optimisation: with -O2 or -Os the status panel comes out
  * wrong and the frame timer never returns (seen in Foenijs; not tracked down).
@@ -37,6 +36,8 @@
  * "& 0xff00", which above 64 KB drops the top of it (Linker.cpp, LinkerRegion::Allocate)
  * and leaves the object out of the program.  tools/make_sd.py checks the map for that. */
 #pragma section(x2intro, 0, , , packed)
+#pragma section(x2shop, 0, , , packed)        /* the shop's code: linked for one place, kept in another (tools/x2/pack.py) */
+#pragma region(x2shop, X2_SHOP_LINK_ADDR, X2_SHOP_LINK_END, , , {x2shop})
 #pragma region(x2intro, X2_INTRO_CODE_ADDR, X2_INTRO_CODE_END, , , {x2intro})
 #define X2_LOADED_TABLES         /* gen_common.h: the main program's frames come with a level, they are not linked in */
 #include "front.h"
@@ -167,6 +168,8 @@ void plat_tables(uint8_t set)
 		block = X2_TABLES_FRONT_BLOCK;
 	else if (set == X2_TABLES_INTRO)
 		block = X2_TABLES_INTRO_BLOCK;
+	else if (set == X2_TABLES_SHOP)
+		block = X2_TABLES_SHOP_BLOCK;
 	POKE(MMU_MEM_BANK_0 + X2_TABLES_SLOT, block);
 }
 
@@ -218,6 +221,8 @@ static byte load_byte(const char *name)
 	return load_buf[load_at++];
 }
 
+static byte load_one;            /* 1: only the first piece of the file is wanted */
+
 static void load_pack(const char *name)
 {
 	static const char magic[] = X2_PACK_MAGIC;
@@ -253,7 +258,7 @@ static void load_pack(const char *name)
 		left = load_byte(name);
 		left |= (uint32_t)load_byte(name) << 8;
 		left |= (uint32_t)load_byte(name) << 16;
-		if (!left)
+		if (!left || (load_one && load_one++ == 2))
 			break;
 		while (left)
 		{
@@ -603,6 +608,65 @@ void plat_pic_poke(uint32_t at, uint8_t value)
 	FAR_POKE(at, value);
 }
 
+/* ---- the shop: the same picture with sprites over it.  Its file goes over the level's
+ * tiles, so nothing is on show while it is read, nor while the tiles are read again. ---- */
+#define X2_SHOP_MODE    0x2c     /* VKY_MSTR_CTRL_0: GRAPH, BITMAP and SPRITE */
+
+static void shop_dark(void)
+{
+	byte i;
+
+	POKE(VKY_MSTR_CTRL_0, 0);
+	for (i = 0; i < 64; i++)
+		spriteSetVisible(i, false);
+}
+
+void plat_shop_enter(void)
+{
+	shop_dark();
+	plat_pic_fill(X2_FRONT_BITMAP_ADDR, 320, 240, 320);      /* the lines above and below the picture */
+	load_pack(X2_FILE_SHOP);
+}
+
+void plat_shop_show(uint8_t on)
+{
+	(void)on;
+	graphicsDefineColor(X2_FRONT_CLUT, 16, 0, 0, 0);         /* a sprite's black: its 0 is see-through */
+	POKE(VKY_BM0_CTRL, 1 | (X2_FRONT_CLUT << 1));
+	POKEA(VKY_BM0_ADDR_L, X2_FRONT_BITMAP_ADDR);
+	POKE(VKY_LAYER_CTRL_1, 0);
+	POKE(VKY_MSTR_CTRL_0, X2_SHOP_MODE);
+}
+
+void plat_shop_sprite(uint8_t n, uint32_t cell, uint8_t size, int16_t x, int16_t y)
+{
+	if (!size)
+	{
+		spriteSetVisible(n, false);
+		return;
+	}
+	spriteDefine(n, cell, size, X2_FRONT_CLUT, 0);
+	spriteSetPosition(n, (uint16_t)(x + 32), (uint16_t)(y + 32 + X2_FRONT_TOP));
+	spriteSetVisible(n, true);
+}
+
+void plat_shop_leave(uint8_t level_goes_on)
+{
+	static char name[] = X2_FILE_LEVEL;
+
+	shop_dark();
+	if (level_goes_on)                                       /* its tiles are the first piece of its file */
+	{
+		name[X2_FILE_LEVEL_DIGIT] = (char)('0' + level_loaded);
+		load_one = 1;
+		load_pack(name);
+		load_one = 0;
+	}
+	else
+		level_loaded = 0;                                    /* what is in memory is no longer a whole level */
+	POKE(VKY_MSTR_CTRL_0, X2_VIDEO_MODE);
+}
+
 void plat_front_show(uint8_t on)
 {
 	if (!on)
@@ -653,3 +717,10 @@ void plat_front_colours(const uint8_t *rgb, uint8_t lift)
 #pragma data(x2intro)
 
 #include "intro.c"
+
+/* ---- the shop: a block of its own, loaded with the shop's file over the level's
+ * tiles; called with plat_tables(X2_TABLES_SHOP) in force. ---- */
+#pragma code(x2shop)
+#pragma data(x2shop)
+
+#include "shop.c"

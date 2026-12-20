@@ -30,7 +30,8 @@ $(SD)/xenon2.pgz: $(PGZ) $(TABLES) tools/make_sd.py tools/x2/pack.py tools/x2/la
 	python3 tools/make_sd.py --build build --out $(SD)
 
 $(PGZ): src/f256k_main.c src/main.c src/game.c src/game.h src/front.c src/front_draw.c src/front.h src/intro.c src/intro.h \
-        src/pic.c src/pic.h src/platform.h src/x2_formats.h src/gen_layout.h src/gen_common.h src/gen_title.h src/gen_intro.h
+        src/shop.c src/shop.h src/pic.c src/pic.h src/platform.h src/x2_formats.h src/gen_layout.h src/gen_common.h src/gen_title.h \
+        src/gen_intro.h src/gen_shop.h
 	mkdir -p build
 	$(OSCAR64) -tm=f256k -n -i=$(F256LIB) -o=build/xenon2.raw.pgz $<
 	python3 tools/pgz_split.py build/xenon2.raw.pgz $@
@@ -52,7 +53,7 @@ upload: $(PGZ)
 
 # Host-compiler syntax pass over the portable core (no F256K headers needed).
 check:
-	$(HOSTCC) -std=c99 -Wall -Wextra -pedantic -fsyntax-only -Isrc src/game.c src/main.c src/front.c src/front_draw.c src/pic.c src/intro.c
+	$(HOSTCC) -std=c99 -Wall -Wextra -pedantic -fsyntax-only -Isrc src/game.c src/main.c src/front.c src/front_draw.c src/pic.c src/intro.c src/shop.c
 
 # Run the portable core on the host against every level's map and check the collision rule;
 # then the front end and the intro, every frame of them against the original's way of drawing.
@@ -64,3 +65,5 @@ test:
 	build/front_test extracted/assets/title
 	$(HOSTCC) -std=c99 -Wall -Wextra -pedantic -O2 -DX2_TEST_INTRO -o build/intro_test tests/intro_test.c src/intro.c src/pic.c
 	build/intro_test extracted/assets/intro
+	$(HOSTCC) -std=c99 -Wall -Wextra -pedantic -O2 -Isrc -o build/shop_test tests/shop_test.c src/game.c src/pic.c
+	build/shop_test extracted/assets/shop extracted/bin

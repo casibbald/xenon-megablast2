@@ -348,11 +348,62 @@ sheets are in memory order and mostly unnamed.
   and `$D10` the back limit is kept at `$D10` at least, so the ship can fly back through
   that whole stretch - an arena, guarded by worms (below).
 * When the ship passes `$A80` in the level, the hook sets `$A6C` and moves the scroll to
-  `$9C0`. `$A6C` makes the main loop (`$7CF8`) open the shop (`$10520`) after topping
-  the credits up to a least amount (header `$3E` mid-level, `$3C` at the end of the
-  level). The shop is not decoded.
+  `$9C0`. `$A6C` makes the main loop (`$7CF8`) open the shop (`$10520`, below) after
+  topping the credits up to a least amount (header `$3E` mid-level, `$3C` + 400 at the
+  end of the level). The same word is the dearest price that shop sells at (`$9FA`).
 * After the last life (`$7C7C`) the original shows its game-over and continue screens
   (three continues, `$CF0`); not decoded.
+
+### The shop (`$10520`)
+
+* **Screen**: twenty monitors, 41 pixels apart from (4, 4), each 32 x 28 inside
+  (table `$120F2`, 16 bytes each: +0 state, +2 x, +4 y, +6 item, +8 its list of frames,
+  +`$C` the ship's weapon object when selling). Right of them the shopkeeper's window
+  (x 215-310, y 9-104) behind two doors, and the window he talks in (y 114-181) behind
+  a shutter. Below: EXIT at (4, 168), SELL or BUY at (45, 168), the cash in seven
+  digits at (136, 172). Palette `$1FB72`. Every frame draws monitors (`$11FDC`),
+  shopkeeper and doors (`$11D12`) again and waits three blanks (`$28D4`).
+* **Monitors**: state -9 = cover down, up to 0 the cover goes up in nine frames
+  (`$120C6`: 28, 25 .. 4 rows) over interference (`$12232`: a random word a row in
+  colour 7); above 2 the item's frames run, one a frame, centred at (16, 14); each
+  monitor with an item flickers to interference for two frames every 20-275 frames
+  (`$11FA8`); one without shows interference all the time.
+* **Shopkeeper**: head `$1A862`, four mouths `$1B5F2` (one at random each frame while
+  he talks, `$4F0`), seven little animations in his window (`$124A4`), eyelids and
+  eyebrows (`$11EA4`: shut until he is woken, a blink or raised brows once in 64
+  frames, a wink while he gives advice, one brow up while he works out a price), a
+  hand (`$11B74`, clipped at line 104) that snaps its fingers to wake him (`$11BB6`)
+  and strokes his chin when asked what he will pay (`$11380`). Doors `$4EC` (48 =
+  shut) and shutter `$4EE` (68) move 4 a frame (`$109A6`, `$109F4`).
+* **Text** (`$122D0`): 4 x 8 font at `$1F412`, a character every 4 pixels from x 220,
+  lines 7 apart from y 118, ORed in, two characters a frame; a word that would pass
+  column 75 starts a new line; `$0D` is a new line. Numbers a digit a frame (`$1234E`).
+* **Stick** (`$11646`): moves a mark under the monitors (row 4 = the buttons), one
+  place and then four frames' rest; fire on a monitor asks about it, fire on the same
+  monitor again or on SELL / BUY does the deal, EXIT ends the phase.
+* **Selling** (`$1122E`, first): the monitors show the ship's weapons (`$111E2`: the
+  list at `$AEA`, without objects of type `$94`, the standard gun). He pays (price +
+  2000 x the weapon's level) / 2 (`$1147E`) and the weapon is taken off (`$6474`).
+* **Buying** (`$10C88`): items 2-25 (names `$10EAC`, prices `$10F7C`, pictures
+  `$10F10`, what they do `$10E2E`), nineteen to a page and a "more" sign (`$10B18`).
+  An item dearer than `$9FA` or than the cash shows the out-of-stock sign and cannot
+  be had; after each deal the list is gone through again (`$10C28`). Before he takes
+  the cash - a hundred a frame - `$11024` checks that the ship has room: speed-up
+  below 2, energy below 39, autofire not at 3, a weapon below its top level for the
+  power-up, an empty place or the same weapon below its top level for a weapon, lives
+  below 9, and so on. Most of what they do is what the capsules' contents do
+  (`$5040`); also advice (`$10FE0`: two texts for each of the level's shops, set up
+  by the level at `$CF2` and `$CFE`, then "HAVEN'T YOU HAD ENOUGH ADVICE ?"), an extra
+  life, protection (`$D99`: what hurts the ship costs half, `$65AA`, until the next
+  shop), super Nashwan power (`$CA2` = 170 ticks), dive (`$CA0`), shades (`$C90`).
+* **Level 5**: half price (`$10B2A`) and "WELCOME TO COLIN'S BARGAIN BASEMENT". After
+  level 5 (`$1178C`, set at `$7D5C`) there is nothing to buy: he says goodbye
+  (`$10792`), the shop closes and the screen goes dark but for a spot in the middle
+  (`$108C4`, 150 frames) - "DON'T FORGET TO TURN OFF YOUR SET...".
+* **Fire in the game** (`$6C40`), found with autofire: while fire is held, `$C60`
+  goes down by `$C64` (1; autofire adds 1, up to 4) each tick, and when it runs out
+  it is set up by `$C62` (8 for the standard gun) and the gun fires again. A lost life
+  sets `$C64` back to 1 (`$7C5C`).
 
 ### Level 1's arena worms (the first-half guardian)
 
@@ -561,7 +612,7 @@ of section 4.)
 
 ## 8. Not done yet
 
-* What each object handler does: shop logic, the other levels' own creatures.
+* What each object handler does: the weapons the shop sells that are not ported (below), the other levels' own creatures.
 * The intro program's sequence (how its logos and picture are timed), two-player turns.
 * The rest of the object record and the per-object animation tables.
 * The remaining level-header fields and hook routines.

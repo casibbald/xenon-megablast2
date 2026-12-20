@@ -97,6 +97,22 @@ def intro(assets, pgz, linker_map=None):
                 + stage_code(pgz, L.INTRO_CODE_ADDR, "intro", linker_map, "x2intro"))
 
 
+def shop(assets, pgz, linker_map=None):
+    """The shop: its screen straight into the picture, its pieces where the exporter put
+    them (tools/x2/shop.py), its code moved from where it was linked to its block."""
+    t = os.path.join(assets, "shop")
+    pieces = [(L.FRONT_BITMAP_ADDR + L.FRONT_TOP * 320, _fit("shop screen", _read(t, "picture.bin"), 320 * 200))]
+    blob, p = _read(t, "pieces.bin"), 0
+    while p < len(blob):
+        addr, size = int.from_bytes(blob[p:p + 4], "little"), int.from_bytes(blob[p + 4:p + 8], "little")
+        if not any(lo <= addr and addr + size <= hi for lo, hi in L.SHOP_DATA):
+            raise ValueError("a piece of the shop is outside the shop's memory")
+        pieces.append((addr, blob[p + 8:p + 8 + size]))
+        p += 8 + size
+    code = stage_code(pgz, L.SHOP_LINK_ADDR, "shop", linker_map, "x2shop")
+    return pack(pieces + [(a - L.SHOP_LINK_ADDR + L.SHOP_CODE_ADDR, d) for a, d in code])
+
+
 def front(assets):
     t = os.path.join(assets, "title")
     font, small, logo = _read(t, "font.bin"), _read(t, "small.bin"), _read(t, "logo.bin")

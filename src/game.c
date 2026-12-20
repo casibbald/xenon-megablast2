@@ -162,6 +162,7 @@ static void place_ship(int16_t x, uint16_t scroll)
 	x2_game.ship_y = X2_SHIP_START_Y;
 	x2_game.bank = 0;
 	x2_game.fire_held = 0;
+	x2_game.fire_count = X2_FIRE_PERIOD;
 	for (i = 0; i < X2_MAX_LAUNCHERS; i++)
 		x2_game.launch_step[i] = 0;
 	for (i = 0; i < X2_HISTORY; i++)
@@ -184,6 +185,7 @@ static void enter_level(uint8_t level)
 	x2_game.saved_launchers = x2_game.launchers;
 	x2_game.saved_cash = x2_game.cash;
 	x2_game.midway_done = 0;
+	x2_game.advice[0] = x2_game.advice[1] = 0;     /* the level sets its advice up afresh ($5097A) */
 	x2_game.game_over = 0;
 	x2_game.resumed = 0;
 	x2_game.level_done = 0;
@@ -214,6 +216,9 @@ void game_start_level(uint8_t level)
 	x2_game.rear_level = X2_NO_WEAPON;
 	x2_game.launchers = 0;
 	x2_game.cash = 0;
+	x2_game.autofire = 1;                          /* $7370 */
+	x2_game.protection = 0;                        /* $73B8 */
+	x2_game.shop_due = 0;
 	enter_level(level);
 }
 
@@ -259,6 +264,7 @@ static void resume(void)
 static void lose_life(void)
 {
 	x2_game.deaths++;
+	x2_game.autofire = 1;                          /* $7C5C */
 	if (--x2_game.lives == 0)
 	{
 		x2_game.game_overs++;
@@ -866,13 +872,12 @@ static void spawn_pickup(int16_t x, int16_t y, uint8_t what, uint8_t dir)
 
 static void hit_enemy(uint8_t slot, uint8_t damage);
 
-/* $5040: what each thing does when collected.  Not ported yet: 1, 5, 8 and above
- * (other weapons, autofire and so on) - they are collected without effect. */
-static void collect(uint8_t what)
+/* $5040: what each thing does when collected.  Not ported yet: 5, 8 and above (other
+ * weapons and so on) - they are collected without effect. */
+static void take(uint8_t what)
 {
 	uint8_t i;
 
-	x2_game.collected++;
 	switch (what)
 	{
 	case X2_PICK_BUBBLE:
@@ -915,9 +920,103 @@ static void collect(uint8_t what)
 				hit_enemy(i, X2_RAM_DAMAGE);
 		hit_snakes(-32000, -32000, 32000, 32000, 0);
 		break;
+	case X2_PICK_AUTOFIRE:                         /* $5160 */
+		if (x2_game.autofire < X2_AUTOFIRE_MAX)
+			x2_game.autofire++;
+		break;
 	default:
 		break;
 	}
+}
+
+static void collect(uint8_t what)
+{
+	x2_game.collected++;
+	take(what);
+}
+
+/* ---- the shop's dealings with the ship ----
+ * The original walks the list of the ship's weapons ($AEA); the standard gun (object
+ * type $94) is not in what it offers to buy back ($111F6).  Here the ship can carry a
+ * rear shot and up to four cannons (the side launchers). */
+uint8_t game_shop_carried(uint8_t n, uint8_t *item, uint8_t *level)
+{
+	if (x2_game.rear_level != X2_NO_WEAPON)
+	{
+		if (n == 0)
+		{
+			*item = X2_ITEM_REAR_SHOT;
+			*level = x2_game.rear_level;
+			return 1;
+		}
+		n--;
+	}
+	if (n >= x2_game.launchers)
+		return 0;
+	*item = X2_ITEM_CANNON;
+	*level = 0;
+	return 1;
+}
+
+void game_shop_sell(uint8_t item)                  /* $6474 */
+{
+	if (item == X2_ITEM_REAR_SHOT)
+		x2_game.rear_level = X2_NO_WEAPON;
+	else if (item == X2_ITEM_CANNON && x2_game.launchers)
+		x2_game.launchers--;
+}
+
+uint8_t game_shop_room(uint8_t item)
+{
+	switch (item)
+	{
+	case X2_ITEM_SPEEDUP:
+		return x2_game.speedup != 2;
+	case X2_ITEM_HEALTH_1:
+	case X2_ITEM_HEALTH_2:
+		return x2_game.energy != X2_SHIP_ENERGY;
+	case X2_ITEM_AUTOFIRE:
+		return x2_game.autofire != 3;
+	case X2_ITEM_POWERUP:                          /* $1114A: a weapon that is not at its top level */
+		return x2_game.gun_level != X2_WEAPON_MAX
+		       || (x2_game.rear_level != X2_NO_WEAPON && x2_game.rear_level != X2_WEAPON_MAX);
+	case X2_ITEM_REAR_SHOT:                        /* $110D2: nothing at the back, or a rear shot below its top level */
+		return x2_game.rear_level == X2_NO_WEAPON || x2_game.rear_level != X2_WEAPON_MAX;
+	case X2_ITEM_CANNON:                           /* $2BBC: a free place beside the ship */
+		return x2_game.launchers < X2_MAX_LAUNCHERS;
+	case X2_ITEM_EXTRA_LIFE:
+		return x2_game.lives != X2_LIVES_MAX;
+	case X2_ITEM_PROTECTION:
+		return !x2_game.protection;
+	default:
+		return 1;
+	}
+}
+
+void game_shop_buy(uint8_t item)
+{
+	static const uint8_t picks[] = {X2_ITEM_SPEEDUP, X2_PICK_SPEED, X2_ITEM_HEALTH_1, X2_PICK_ENERGY_HALF,
+	                                X2_ITEM_HEALTH_2, X2_PICK_ENERGY_FULL, X2_ITEM_AUTOFIRE, X2_PICK_AUTOFIRE,
+	                                X2_ITEM_REAR_SHOT, X2_PICK_REAR_SHOT, X2_ITEM_POWERUP, X2_PICK_POWER,
+	                                X2_ITEM_CANNON, X2_PICK_LAUNCHER};
+	uint8_t i;
+
+	for (i = 0; i < sizeof(picks); i += 2)         /* most of the shop's goods are the things capsules hold */
+		if (picks[i] == item)
+			take(picks[i + 1]);
+	if (item == X2_ITEM_EXTRA_LIFE)                /* $1101E */
+		x2_game.lives++;
+	else if (item == X2_ITEM_PROTECTION)           /* $517E */
+		x2_game.protection = 1;
+}
+
+void game_shop_done(void)
+{
+	x2_game.shop_due = 0;
+	x2_game.saved_gun = x2_game.gun_level;
+	x2_game.saved_rear = x2_game.rear_level;
+	x2_game.saved_launchers = x2_game.launchers;
+	x2_game.saved_cash = x2_game.cash;
 }
 
 static void update_pickup(struct x2_enemy *e)
@@ -1774,6 +1873,8 @@ static void end_level(void)
 	if (!level_data->boss && x2_game.scroll_y == 0 && !x2_game.level_done && !x2_game.dying)
 	{
 		x2_game.levels_done++;
+		x2_game.price_limit = level_data->cash_end;
+		x2_game.protection = 0;
 		x2_game.level_done = X2_LEVEL_DONE_TICKS;
 	}
 	if (!x2_game.ending || x2_game.blasts_due)
@@ -1785,14 +1886,23 @@ static void end_level(void)
 	x2_game.levels_done++;
 	if (x2_game.cash < (uint32_t)level_data->cash_end + 400)
 		x2_game.cash = (uint32_t)level_data->cash_end + 400 + (next_random() & 3) * 50;
+	x2_game.price_limit = level_data->cash_end;    /* $7D0E */
+	x2_game.protection = 0;                        /* $7D52 */
 	x2_game.level_done = X2_LEVEL_DONE_TICKS;
 }
 
+/* $65A4 */
 static void hurt_ship(uint8_t damage)
 {
+	if (x2_game.protection)
+		damage >>= 1;
 	x2_game.ship_flash = 1;
 	x2_game.energy -= damage;
 }
+
+#ifdef X2_TEST_TABLES
+void game_test_hurt(uint8_t damage) { hurt_ship(damage); }   /* for tests/host_test.c */
+#endif
 
 /* $6734/$38C4: the ship's box against every enemy's.  Touching costs the ship energy
  * and hits the enemy with more than any of them can take, so nothing is ever left
@@ -1932,12 +2042,24 @@ static void update_launchers(uint8_t pressed)
 	}
 }
 
-/* $43B8: the standard gun fires a pair of shots straight up, one volley per press. */
+/* $43B8: the standard gun fires a pair of shots straight up: a volley when fire is
+ * pressed ($104A) and, while it is held, another whenever a count that goes down by the
+ * autofire level each tick runs out ($6C40) - every eighth tick to start with. */
 static void fire_gun(uint8_t pad)
 {
-	update_launchers((pad & X2_PAD_FIRE) && !x2_game.fire_held);
-	if ((pad & X2_PAD_FIRE) && !x2_game.fire_held)
+	uint8_t fire = (pad & X2_PAD_FIRE) && !x2_game.fire_held;
+
+	if (!(pad & X2_PAD_FIRE))
+		x2_game.fire_count = X2_FIRE_PERIOD;
+	else if ((x2_game.fire_count -= (int8_t)x2_game.autofire) <= 0)
 	{
+		x2_game.fire_count += X2_FIRE_PERIOD;
+		fire = 1;
+	}
+	update_launchers(fire);
+	if (fire)
+	{
+		x2_game.volleys++;
 		spawn_shot(0, -X2_SHOT_SPEED, -5, -12, x2_gun_frames[x2_game.gun_level], x2_game.gun_level);
 		spawn_shot(0, -X2_SHOT_SPEED, 6, -12, x2_gun_frames[x2_game.gun_level], x2_game.gun_level);
 		if (x2_game.rear_level != X2_NO_WEAPON)    /* $5E18: one shot straight back */
@@ -2031,6 +2153,9 @@ static void level_events(void)
 		}
 		if (x2_game.cash < lv->cash_mid)
 			x2_game.cash = lv->cash_mid + (next_random() & 3) * 50;
+		x2_game.price_limit = lv->cash_mid;        /* $7D36 */
+		x2_game.protection = 0;                    /* $7D52 */
+		x2_game.shop_due = X2_SHOP_MID;
 	}
 	if (x2_game.scroll_y >= lv->arena_top && x2_game.scroll_y <= lv->arena_bottom
 	    && x2_game.back_limit < lv->arena_bottom)
