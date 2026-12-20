@@ -107,8 +107,9 @@ def render_level(d):
 
 # ---------------------------------------------------------------- sprites
 def sprite_frame(d, o):
-    """Sprite frame: words x-hotspot, y-hotspot, width, height-1, then per row and per
-    16-pixel column: plane0..plane3, mask (mask bit set = background shows through)."""
+    """Sprite frame: words x-hotspot, y-hotspot, width, height-1, then per row five groups
+    of `cols` words (cols = 16-pixel columns): plane 0, plane 1, plane 2, plane 3, mask.
+    A mask bit set means the background shows through."""
     if o + 8 > len(d):
         return None
     xo, yo, w, hm1 = struct.unpack_from(">4h", d, o)
@@ -120,9 +121,10 @@ def sprite_frame(d, o):
         return None
     rows = []
     for y in range(h):
+        ws = struct.unpack_from(f">{cols * 5}H", d, o + 8 + y * cols * 10)
         row = []
         for c in range(cols):
-            p0, p1, p2, p3, m = struct.unpack_from(">5H", d, o + 8 + (y * cols + c) * 10)
+            p0, p1, p2, p3, m = (ws[k * cols + c] for k in range(5))
             if (p0 | p1 | p2 | p3) & m:
                 return None  # real frames never have data under the mask
             ci = chunky((p0, p1, p2, p3), 4)

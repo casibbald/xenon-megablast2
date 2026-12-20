@@ -6,7 +6,9 @@
 
 #define X2_FRAMES_PER_TICK  4     /* original: 3 VBLs at 50 Hz; 4 at 70 Hz is the closest */
 #define X2_SHIP_SLOT        0
-#define X2_SHIP_FRAME       0     /* placeholder until the animation tables are decoded */
+#ifndef X2_SHIP_FRAME
+#define X2_SHIP_FRAME       0     /* overridden by the generated level header */
+#endif
 
 struct x2_game
 {

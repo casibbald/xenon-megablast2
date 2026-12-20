@@ -79,10 +79,15 @@ def main():
             from x2 import disasm
             with open(f"{a.out}/lst/intro_40000.lst", "w") as f:
                 f.write(disasm.listing(intro, 0x40000, [0x40000, entry, 0x40A54, 0x417C4]))
+            main_end = audio.MUSIC_INIT
+            seeds = disasm.handler_seeds(main_img, 0x400, main_end)
+            log.append(f"main program: {len(seeds)} object handlers found via stored pointers")
             with open(f"{a.out}/lst/main_00400.lst", "w") as f:
-                f.write(disasm.listing(main_img, 0x400, [0x400, 0x294E, 0x2924, 0xFC2, 0x2CF42, 0x2CF50, 0x2CF7A]))
+                f.write(disasm.listing(main_img, 0x400, [0x400, 0x294E, 0x2924, 0xFC2, 0x2CF42, 0x2CF50, 0x2CF7A]
+                                       + sorted(seeds)))
             for n, data in enumerate(levels, 1):
                 ents = [0x4F000 + o for o in range(0xC, 0x40, 4) if data[o:o + 2] == b"\x60\x00"]
+                ents += sorted(disasm.handler_seeds(data, 0x4F000, 0x4F000 + len(data)))
                 with open(f"{a.out}/lst/level{n}_4f000.lst", "w") as f:
                     f.write(disasm.listing(data, 0x4F000, ents))
         except ImportError:

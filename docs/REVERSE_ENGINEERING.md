@@ -148,15 +148,45 @@ the last row and scrolls towards row 0.
   (mask long for planes 0/1, data long planes 0/1, data long planes 2/3), drawn over the
   star layer.
 
-**Sprite frame** (routine `$10AE`, A0 = frame, D0/D1 = x/y): words `x hotspot`,
-`y hotspot`, `width`, `height - 1`; then for each row and each 16-pixel column five
-words: plane 0, plane 1, plane 2, plane 3, mask (mask bit set = transparent). Frames are
-found by scanning for this shape; the per-object animation tables that name them are not
-decoded yet, so the sheets are in memory order and unnamed.
+**Sprite frame** (routines `$10AE`, `$15A8`, `$191E`; A0 = frame, D0/D1 = x/y): words
+`x hotspot`, `y hotspot`, `width`, `height - 1`; then for each row five groups of
+`cols` words (`cols` = number of 16-pixel columns): plane 0, plane 1, plane 2, plane 3,
+mask (mask bit set = transparent). Frames are found by scanning for this shape, so the
+sheets are in memory order and mostly unnamed.
 
-## 7. Not done yet
+## 7. Object system (main program)
 
-* Object system, attack waves, collision, weapons, shop logic, high scores.
+* Five linked lists of objects; list heads are the pointers at `$A88`, `$B4C`, `$AEA`,
+  `$BAE` and `$C10`. `$3E42` walks each list calling the update routine of every object,
+  then walks them again calling the draw routines.
+* Object record fields found so far:
+
+  | Offset | Meaning |
+  | --- | --- |
+  | `$00` | word, non-zero while the record is in use (zero ends the list walk) |
+  | `$02` | pointer to the update routine |
+  | `$06` | pointer to the draw routine |
+  | `$12` | pointer to the next object |
+  | `$16` | pointer to the current sprite frame |
+  | `$20`, `$24` | x and y position (words) |
+  | `$44` | id word, matched against the 8-entry table at `$43C` |
+
+* The standard draw routine `$10A2` loads x, y and the frame pointer and falls into the
+  sprite blitter at `$10AE`; `$1594`/`$1912` do the same for the other two blitters.
+* Handlers are only reached through these pointers. `tools/x2/disasm.py` therefore
+  collects every `MOVE.L #addr,2(An)` / `6(An)` immediate as an entry point: 34 handlers
+  in the main program (27 update, 7 draw: `$10A2 $1594 $1912 $1CD6 $39A2 $6432 $6CBA`)
+  and 8 to 14 inside each level module. That raises the code reached in the main
+  program from 24.8 KB to 34.5 KB.
+* The player object gets frame `$208EA` (32 x 27 pixels, hotspot 15,15) at `$72BE`.
+* Main loop (`$7A2E`), in call order: `$1DD0` background, `$2B1A` stars, `$28DC`,
+  `$88EA`, `$702C`, `$6F36`, `$1BD4`, `$7006`, `$4F024` (level hook), `$3E42` objects,
+  `$6BA8`, `$6A1C`, `$3DC2`. Only the ones named here have been read.
+
+## 8. Not done yet
+
+* What each object handler does: attack waves, collision, weapons, shop logic, high scores.
+* The rest of the object record and the per-object animation tables.
 * The remaining level-header fields and hook routines.
 * Code reached only through jump tables (the disassembler follows direct branches only).
 * Converting the YM2149 tune to a portable format (needs the driver run frame by frame).

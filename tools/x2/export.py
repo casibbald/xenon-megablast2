@@ -132,8 +132,9 @@ def export_level(data, outdir, n):
 
 
 # F256K memory layout used by src/f256k_main.c (512 KB machine, program in the low 64 KB)
-F256_TILES_ADDR, F256_MAP_ADDR, F256_LEVEL_SPRITES_ADDR, F256_MAIN_SPRITES_ADDR = 0x10000, 0x30000, 0x34000, 0x48000
+F256_TILES_ADDR, F256_MAP_ADDR, F256_LEVEL_SPRITES_ADDR, F256_MAIN_SPRITES_ADDR = 0x10000, 0x28000, 0x2C000, 0x4C000
 CHUNK = 0x10000
+SHIP_FRAME_ADDR = 0x208EA   # frame the main program stores into the player object at $72BE
 
 
 def _embed_chunks(tag, addr, length, path):
@@ -170,7 +171,11 @@ def write_f256_header(path, n, level, main_bytes, main_index, assets_rel="../ext
              f"#define X2_LEVEL_SPRITES_ADDR  0x{F256_LEVEL_SPRITES_ADDR:x}ul",
              f"#define X2_MAIN_SPRITES_ADDR   0x{F256_MAIN_SPRITES_ADDR:x}ul",
              f"#define X2_MAIN_FRAMES         {len(main_index)}",
-             f"#define X2_LEVEL_FRAMES        {len(level['frame_index'])}", ""]
+             f"#define X2_LEVEL_FRAMES        {len(level['frame_index'])}"]
+    ship = [e["id"] for e in main_index if e["source_offset"] == SHIP_FRAME_ADDR - gfx.MAIN_BASE]
+    if ship:
+        lines.append(f"#define X2_SHIP_FRAME          {ship[0]}")
+    lines.append("")
     lines += _embed_chunks("tiles", F256_TILES_ADDR, level["tile_bytes"], f"{lv}/tiles.bin")
     lines += _embed_chunks("map", F256_MAP_ADDR, 300 * 20 * 2, f"{lv}/map_f256.bin")
     lines += _embed_chunks("lspr", F256_LEVEL_SPRITES_ADDR, level["sprite_bytes"], f"{lv}/level_sprites.bin")

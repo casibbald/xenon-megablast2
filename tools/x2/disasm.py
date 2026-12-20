@@ -39,6 +39,24 @@ def analyse(mem, base, entries):
     return seen, xref, calls
 
 
+HANDLER_STORES = {0x217C, 0x237C, 0x257C, 0x277C, 0x297C, 0x2B7C, 0x2D7C}   # MOVE.L #imm,d16(An)
+
+
+def handler_seeds(mem, lo, hi):
+    """Object handlers are reached only through pointers stored in the object records
+    (update routine at +2, draw routine at +6).  Collect every `MOVE.L #addr,2(An)` /
+    `MOVE.L #addr,6(An)` immediate that lands in [lo, hi) as an extra entry point."""
+    import struct
+
+    out = {}
+    for o in range(0, len(mem) - 8, 2):
+        if struct.unpack_from(">H", mem, o)[0] in HANDLER_STORES:
+            imm, disp = struct.unpack_from(">IH", mem, o + 2)
+            if disp in (2, 6) and lo <= imm < hi and not imm & 1:
+                out.setdefault(imm, set()).add("update" if disp == 2 else "draw")
+    return out
+
+
 def listing(mem, base, entries):
     seen, xref, calls = analyse(mem, base, entries)
     addrs = sorted(a for a in seen if seen[a])

@@ -1,7 +1,6 @@
 # DISK1/DISK2 point at your own disk images; PORT is the F256K's USB debug serial port.
 DISK1   ?= disk1.zip
 DISK2   ?= disk2.zip
-LEVEL   ?= 1
 PORT    ?= /dev/tty.usbserial
 HOSTCC  ?= cc
 OSCAR64 ?= third_party/oscar64/bin/oscar64
@@ -22,7 +21,7 @@ assets:
 	python3 tools/export_assets.py
 
 f256k: $(PGZ)
-$(PGZ): src/f256k_main.c src/main.c src/platform.h src/x2_formats.h src/gen_level$(LEVEL).h
+$(PGZ): src/f256k_main.c src/main.c src/platform.h src/x2_formats.h src/gen_level1.h
 	mkdir -p build
 	$(OSCAR64) -tm=f256k -n -i=$(F256LIB) -o=$@ $<
 

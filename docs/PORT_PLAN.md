@@ -39,10 +39,12 @@ The F256K tile data has been checked by rebuilding the level 1 and level 4 maps 
 `make deps` clones all of these into `third_party/` (git-ignored); `make toolchain`
 builds oscar64; `make f256k` builds `build/xenon2.pgz`.
 
-Current state: `src/f256k_main.c` + `src/main.c` compile to a 175 KB PGZ (level 1
-tiles/map/sprites at $010000-$05BCFF, start address $0200). In the Foenijs web emulator
+Current state: `src/f256k_main.c` + `src/main.c` compile to a 238 KB PGZ (level 1 tiles
+at $010000, map at $028000, level sprites at $02C000, common sprites at $04C000, start
+address $0200). In the Foenijs web emulator
 (https://www.white-flame.com/foenijs/, F256K model) it shows the level 1 map with the
-right colours and scrolls it at one pixel per tick, 15 ticks a second. Keyboard and
+right colours, scrolls it at one pixel per tick (15 ticks a second) and draws the
+player ship. Keyboard and
 joystick input are untested, and it has not run on real hardware.
 
 Two f256lib-oscar64 helpers are avoided because they did not work in that emulator:
@@ -67,8 +69,8 @@ needs an SD card image inserted from the Card Library first).
 | Logic every 3rd VBL at 50 Hz (16.7 fps) | Every 4th frame at 70 Hz (17.5 fps) |
 | YM2149 | Two SN76489 PSGs (SID sockets optional) - tune needs re-arranging |
 
-Worst-case level (level 4): 90 KB tiles + 12 KB map + 31 KB level sprites + 81 KB common
-sprites, about 215 KB of video data.
+Worst-case level (level 4): 90 KB tiles + 12 KB map + 117 KB level sprites + 128 KB
+common sprites, about 350 KB of video data in a 512 KB machine.
 
 Still to check on hardware: whether a 300-row tile map is accepted (otherwise feed it
 through a smaller rolling window), scroll direction and offsets, and joystick bit
