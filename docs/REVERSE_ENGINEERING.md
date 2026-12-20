@@ -275,10 +275,50 @@ sheets are in memory order and mostly unnamed.
 * **Ship against enemies** (`$6734`, `$38C4`, `$28B8`): the ship's box against each
   enemy's box (the four words in front of a sprite frame, placed by `$3D58`). Touching
   costs 8 energy, 16 for a big enemy, out of `$27` (39), and hits the enemy with `$7F`.
-* Not decoded yet: the fixed creatures (they are drawn by writing tiles into the map,
-  with code in each level module), level routines used by a few wave types (level 3
-  types 3 and 4, level 5 type 7), what a capsule releases, the bonus bubbles, and what
-  happens when the ship runs out of energy (`$6536`).
+* Not decoded yet: level routines used by a few wave types (level 3 types 3 and 4,
+  level 5 type 7), what a capsule releases and the bonus bubbles.
+
+### Fixed creatures and restart points
+
+* The second trigger table (header `$14`, scanned by `$3E00` with its own mark `$CD4`)
+  places things at a spot in the level. Entry words: scroll position, type, 0, a
+  parameter, x, y in the level (both 8 more than the top-left corner), side (0 = on the
+  left wall, 1 = on the right). The level's hook `$18` dispatches on the type.
+* **Type 0** in every level is the main program's `$3D86`: a **restart point**. It
+  stores the entry's x and scroll position (`$CE2`, `$CE6`). Level 1 has eight.
+* Every other type is code in the level module. `$3CCC` / `$3D0E` creates the object and
+  works out its map cell (`$46`). Level 1's four types:
+  * Types 1-3 are growths **drawn as 2 x 2 map tiles** (their draw routine does nothing).
+    Each tick the update routine (`$4F7A2`, `$4F4CE`, `$4F602`) sets the collision box
+    from the level position, writes the tile words of the current animation frame into
+    the map, and adds a fire rate to an accumulator; an overflow fires one bullet
+    sideways (direction 2 from the left wall, 6 from the right). Type 3 only animates
+    when the overflow starts a run of 40 steps, and fires at step 24. Its tables are
+    read through constants at `$4F040`-`$4F062` (rates, bullet picture numbers into the
+    pointer table at `$67BD2`, bullet speeds, hit points).
+  * The hit routine `$63A8` subtracts the damage; at zero it adds the score, starts a
+    big explosion in the middle of the block and writes the "wrecked" tiles.
+  * Type 4 (`$4FCE4`, update `$4F8DC`) is a sprite that slides up and down the wall over
+    the distance given by the entry's parameter. When it is level with the ship (within
+    10 below, 30 above) it fires three bullets in a spread, one time in five ticks on
+    average, changes its animation and leaves the list of things that can be hit.
+  * An object is dropped once it is `$D0` pixels below the back limit.
+* Levels 2-5 have their own routines for these types; only their restart points are
+  exported.
+
+### Start, death and restart
+
+* Level start (`$7708`): scroll `$1200`, both trigger marks `$7FEE` (so entries at or
+  beyond the start are placed on the first tick), ship at (160, 176) (`$72CA`), energy
+  `$27`, three lives (`$CCA`).
+* Death (`$6536`, from energy reaching zero or from being crushed): the ship plays the
+  explosion animation `$2F50` with collisions off (`$430`, `$D9A`); shots in flight are
+  dropped.
+* Then (`$7C58`): one life less, energy full, and unless that was the last life
+  `$7586` resumes at the restart point: ship at (`$CE2`, 176), scroll and back limit at
+  `$CE6`, wave mark one above it, fixed-creature mark 192 above it (so the fixed
+  creatures in view are placed again), all moving objects removed.
+* What follows the last life (game over, continue) is not decoded.
 
 ### Collision
 

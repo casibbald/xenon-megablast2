@@ -33,22 +33,37 @@ def main():
         fh.write(export.ship_mask(main_img))
     with open(os.path.join(common, "palette.clut"), "wb") as fh:
         fh.write(export.clut(pal))
-    export.write_common_header(os.path.join(a.src, "gen_common.h"), main_index,
-                               export.ship_frames(main_img, main_index), export.shot_frame(main_img, main_index),
-                               enemies.sine_table(main_img), *enemies.bullet_directions(main_img))
+    ship, shot = export.ship_frames(main_img, main_index), export.shot_frame(main_img, main_index)
     report = [dict(common_sprite_frames=len(frames), sprite_bytes=size, oversize_sprites=oversize)]
+    levels = []
     for n in range(1, 6):
         with open(os.path.join(a.dir, "bin", f"level{n}_4f000.bin"), "rb") as fh:
             data = fh.read()
-        lv = export.export_level(data, os.path.join(out, f"level{n}"), n)
-        en = enemies.convert(main_img, data, export.frame_ids(main_index, lv["frame_index"]))
-        export.write_f256_header(os.path.join(a.src, f"gen_level{n}.h"), n, lv, size)
-        export.write_data_header(os.path.join(a.src, f"gen_data{n}.h"), n, lv["frame_index"], en)
+        lv = export.export_level(data, os.path.join(out, f"level{n}"), n, enemies.fixed_tile_words(data, n))
+        en = enemies.convert(main_img, data, export.frame_ids(main_index, lv["frame_index"]), n, lv.pop("tile_ids"))
         with open(os.path.join(out, f"level{n}", "waves.json"), "w") as fh:
-            json.dump(en, fh)
+            json.dump(en, fh)                    # frame ids here are positions in the sprite .json files
+        levels.append((n, lv, en))
+    # The C tables only list the sprite frames the game data names, renumbered without gaps:
+    # the ones every level needs first (from the main program), then the level's own.
+    used = [enemies.frames_used(en) for _, _, en in levels]
+    main_used = sorted({0, shot, *ship} | {f for u in used for f in u if f < len(main_index)})
+    main_map = {f: i for i, f in enumerate(main_used)}
+    export.write_common_header(os.path.join(a.src, "gen_common.h"), [main_index[f] for f in main_used],
+                               [main_map[f] for f in ship], main_map[shot],
+                               enemies.sine_table(main_img), *enemies.bullet_directions(main_img))
+    for (n, lv, en), u in zip(levels, used):
+        own = sorted(f for f in u if f >= len(main_index))
+        ids = dict(main_map)
+        ids.update({f: len(main_used) + i for i, f in enumerate(own)})
+        export.write_f256_header(os.path.join(a.src, f"gen_level{n}.h"), n, lv, size)
+        export.write_data_header(os.path.join(a.src, f"gen_data{n}.h"), n,
+                                 [lv["frame_index"][f - len(main_index)] for f in own], enemies.renumber_frames(en, ids))
         del lv["frame_index"]
         lv.update(waves=len(en["waves"]), wave_types=en["types"], paths=len(en["path_start"]),
                   path_words=len(en["paths"]), energy=[en["energy_small"], en["energy_big"]],
+                  fixed=len(en["fixed"]), fixed_kinds=[d["kind"] for d in en["fixed_defs"]],
+                  frames_in_tables=len(main_used) + len(own),
                   unsupported_types=[t for t in range(en["types"]) if en["defs"][t]["flags"] & enemies.F_UNSUPPORTED],
                   missing_frames=["%x" % f for f in en["missing_frames"]], notes=en["notes"])
         report.append(lv)

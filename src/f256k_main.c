@@ -13,12 +13,76 @@
 #define X2_CLUT        0
 #define X2_CLUT_COLORS 17        /* entry 0 transparent + 16 ST colours */
 #define X2_TIMER_COOKIE 0x58
-/* VKY_MSTR_CTRL_0: bit 2 GRAPH, bit 4 TILE, bit 5 SPRITE.  f256lib's
+/* VKY_MSTR_CTRL_0: bit 0 TEXT, bit 1 OVERLAY, bit 2 GRAPH, bit 4 TILE, bit 5 SPRITE.  f256lib's
  * platformSetGraphicMode() uses a bit layout shifted by one and leaves GRAPH off. */
-#define X2_VIDEO_MODE  0x34
+#define X2_VIDEO_MODE  0x37      /* text overlaid on tiles and sprites */
 
 static byte key_pad;             /* keyboard as a virtual joystick */
 static byte joy_pad;
+
+/* Status panel: the text layer over the bottom 48 lines (text rows 24-29 of 80 x 30),
+ * which also hides whatever flies below the 192-line play area.  Text cells with
+ * background colour 0 let the game show through. */
+#define X2_PANEL_ROW    24
+#define X2_PANEL_BACK   1        /* text background colour used for the panel */
+#define X2_PANEL_INK    15
+#define X2_BAR_FULL     5        /* text colour slots for the energy bar */
+#define X2_BAR_EMPTY    2
+#define X2_BAR_COL      9
+
+static int16_t  shown_energy;
+static uint32_t shown_score;
+static byte     shown_lives;
+
+static void status_init(void)
+{
+	byte row;
+
+	textReset();                               /* 80 x 30, every cell blank with background 0 */
+	textDefineBackgroundColor(X2_PANEL_BACK, 0, 0, 0);
+	textDefineBackgroundColor(X2_BAR_FULL, 0x30, 0xd0, 0x40);
+	textDefineBackgroundColor(X2_BAR_EMPTY, 0x50, 0x10, 0x10);
+	textDefineForegroundColor(X2_PANEL_INK, 0xff, 0xff, 0xff);
+	textEnableBackgroundColors(true);
+	/* One row per call: f256lib's textFillBox() works out the offset of every row after
+	 * the first with the text page mapped over the multiplier it uses, and fills the
+	 * wrong cells. */
+	for (row = X2_PANEL_ROW; row < 30; row++)
+		textFillBox(0, row, 79, row, ' ', X2_PANEL_INK, X2_PANEL_BACK);
+	textDrawStringAt(2, X2_PANEL_ROW + 1, "ENERGY", X2_PANEL_INK, X2_PANEL_BACK);
+	textDrawStringAt(2, X2_PANEL_ROW + 3, "SCORE", X2_PANEL_INK, X2_PANEL_BACK);
+	textDrawStringAt(30, X2_PANEL_ROW + 3, "LIVES", X2_PANEL_INK, X2_PANEL_BACK);
+	shown_energy = -1;
+	shown_score = 0xfffffffful;
+	shown_lives = 0xff;
+}
+
+void plat_show_status(int16_t energy, uint32_t score, uint8_t lives)
+{
+	char digits[8];
+	byte i;
+
+	if (energy != shown_energy)
+	{
+		shown_energy = energy;
+		for (i = 0; i < 39; i++)                  /* X2_SHIP_ENERGY cells */
+			textSetCharAndAttrAt(X2_BAR_COL + i, X2_PANEL_ROW + 1, ' ',
+			                     (X2_PANEL_INK << 4) | ((int16_t)i < energy ? X2_BAR_FULL : X2_BAR_EMPTY));
+	}
+	if (score != shown_score)
+	{
+		shown_score = score;
+		digits[7] = 0;
+		for (i = 7; i-- > 0; score /= 10)
+			digits[i] = (char)('0' + score % 10);
+		textDrawStringAt(X2_BAR_COL, X2_PANEL_ROW + 3, digits, X2_PANEL_INK, X2_PANEL_BACK);
+	}
+	if (lives != shown_lives)
+	{
+		shown_lives = lives;
+		textSetCharAndAttrAt(36, X2_PANEL_ROW + 3, (char)('0' + lives), (X2_PANEL_INK << 4) | X2_PANEL_BACK);
+	}
+}
 
 void plat_init(void)
 {
@@ -30,6 +94,7 @@ void plat_init(void)
 	graphicsSetBackgroundRGB(0, 0, 0);
 	graphicsSetLayerTile(0, 0);
 	spriteReset();
+	status_init();
 }
 
 void plat_load_level(uint8_t level)
@@ -110,6 +175,11 @@ void plat_set_scroll(uint16_t scroll_y)
 	tileSetScroll(0, 0, 0, (byte)(scroll_y & 15), scroll_y >> 4);
 }
 
+void plat_set_map_tile(uint8_t col, uint16_t row, uint16_t tile)
+{
+	FAR_POKEW(X2_MAP_ADDR + (uint16_t)(row * (X2_MAP_COLUMNS * 2) + col * 2), tile);
+}
+
 uint16_t plat_map_tile(uint8_t col, uint16_t row)
 {
 	uint16_t e = FAR_PEEKW(X2_MAP_ADDR + (uint16_t)(row * (X2_MAP_COLUMNS * 2) + col * 2));
@@ -119,7 +189,7 @@ uint16_t plat_map_tile(uint8_t col, uint16_t row)
 
 const uint8_t *plat_tile_solid(uint16_t tile)
 {
-	return (const uint8_t *)x2_tile_solid + tile * 32;
+	return (const uint8_t *)x2_tile_solid + (uint16_t)(uint8_t)x2_tile_mask[tile] * 32;   /* masks stored once each */
 }
 
 const uint8_t *plat_ship_mask(void)

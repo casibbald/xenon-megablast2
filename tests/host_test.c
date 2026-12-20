@@ -8,6 +8,7 @@
  */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "../src/game.h"
 #include "../src/platform.h"
@@ -28,8 +29,8 @@ static const unsigned path_words[5] = {
 	sizeof x2_l5_paths / sizeof x2_l5_paths[0],
 };
 
-static unsigned char *tiles, *map, *solid, *mask;
-static long tiles_len;
+static unsigned char *tiles, *map, *first_map, *solid, *mask;
+static long tiles_len, map_len;
 
 static unsigned char *load(const char *dir, const char *name, long *len)
 {
@@ -72,6 +73,14 @@ uint16_t plat_map_tile(uint8_t col, uint16_t row)
 
 	return (uint16_t)(e[0] | ((e[1] & 7) << 8));
 }
+void plat_set_map_tile(uint8_t col, uint16_t row, uint16_t tile)
+{
+	unsigned char *e = map + ((long)row * X2_MAP_COLUMNS + col) * 2;
+
+	e[0] = (unsigned char)tile;
+	e[1] = (unsigned char)(tile >> 8);
+}
+void plat_show_status(int16_t energy, uint32_t score, uint8_t lives) { (void)energy; (void)score; (void)lives; }
 const uint8_t *plat_tile_solid(uint16_t tile) { return solid + (long)tile * 32; }
 const uint8_t *plat_ship_mask(void) { return mask; }
 const struct x2_level_data *plat_level_data(uint8_t level) { return levels[level - 1]; }
@@ -137,13 +146,33 @@ static const char *check_objects(void)
 		if (!e->active)
 			continue;
 		n++;
-		if (e->pc >= path_words[level_no - 1] || e->anim.frame >= X2_MAIN_FRAMES + lv->n_frames
+		if (e->flags & X2_DEF_TILES)               /* box from its definition, in the level */
+		{
+			const struct x2_fixed_def *d = &lv->fixed_defs[e->pickup];
+
+			if (e->pickup >= lv->n_fixed_types || d->kind != X2_FIXED_TILES || e->speed > 1 || x < 0 || x > 288
+			    || y < 0 || y >= (X2_MAP_ROWS - 1) * 16 || e->count < 0 || e->count >= (d->frames << d->shift))
+				return "a tile creature is out of range";
+			if (e->x1 == 1000)
+				continue;                              /* placed this tick, not yet active */
+			box[0] = x + d->box_x;
+			box[1] = y - (int)x2_game.scroll_y + d->box_y;
+			box[2] = box[0] + d->box_w;
+			box[3] = box[1] + d->box_h;
+			if (!x2_game.dying && box[2] >= ship[0] && box[0] <= ship[2] && box[3] >= ship[1] && box[1] <= ship[3])
+				return "a tile creature is left touching the ship";
+			continue;
+		}
+		if ((!(e->flags & X2_DEF_SLIDER) && e->pc >= path_words[level_no - 1])
+		    || e->anim.frame >= X2_MAIN_FRAMES + lv->n_frames
 		    || e->head >= X2_MAX_ENEMIES || !x2_game.enemies[e->head].active)
 			return "an enemy points outside its tables";
 		if (x < -1500 || x > 1500 || y < -1500 || y > 1500)
 			return "an enemy flew far away";
+		if (e->flags & X2_DEF_PASSIVE)
+			continue;
 		frame_box(e->anim.frame, x, y, box);
-		if (box[2] >= ship[0] && box[0] <= ship[2] && box[3] >= ship[1] && box[1] <= ship[3])
+		if (!x2_game.dying && box[2] >= ship[0] && box[0] <= ship[2] && box[3] >= ship[1] && box[1] <= ship[3])
 			return "an enemy is left touching the ship";
 		for (j = 0; j < X2_MAX_SHOTS; j++)
 			if (x2_game.shots[j].active && x2_game.shots[j].x >= box[0] && x2_game.shots[j].x <= box[2]
@@ -172,8 +201,9 @@ static const char *check_objects(void)
 		}
 	if (n > max_blasts)
 		max_blasts = n;
-	if (x2_game.energy <= 0 || x2_game.energy > X2_SHIP_ENERGY)
-		return "ship energy out of range";
+	if ((x2_game.dying ? x2_game.energy != 0 : x2_game.energy <= 0) || x2_game.energy > X2_SHIP_ENERGY
+	    || x2_game.lives == 0 || x2_game.lives > X2_LIVES)
+		return "ship energy or lives out of range";
 	return NULL;
 }
 
@@ -185,8 +215,9 @@ static void run(const char *name, uint8_t (*input)(long tick), long ticks)
 
 	x2_game.crushed = 0;
 	x2_game.rewinds = 0;
-	x2_game.deaths = x2_game.waves_started = x2_game.spawned = x2_game.killed = 0;
-	x2_game.escaped = x2_game.dropped = 0;
+	memcpy(map, first_map, (size_t)map_len);       /* fixed creatures rewrite map cells */
+	x2_game.deaths = x2_game.game_overs = x2_game.waves_started = x2_game.spawned = x2_game.killed = 0;
+	x2_game.escaped = x2_game.dropped = x2_game.bullets_lost = 0;
 	max_enemies = max_bullets = max_blasts = 0;
 	game_start_level(level_no);
 	if (overlaps_pixels(x2_game.ship_x, x2_game.ship_y, x2_game.scroll_y))
@@ -218,9 +249,10 @@ static void run(const char *name, uint8_t (*input)(long tick), long ticks)
 			max_x = x2_game.ship_x;
 		/* As in the original, a vertical step may overshoot the limit by up to two
 		 * pixels for one tick before it is snapped back. */
+		/* A ship that is exploding may have been crushed, so it is excused. */
 		if (x2_game.ship_x < X2_SHIP_MIN_X || x2_game.ship_x > X2_SHIP_MAX_X
 		    || x2_game.ship_y <= X2_SHIP_MIN_Y - X2_SHIP_STEP_Y || x2_game.ship_y >= X2_SHIP_MAX_Y + X2_SHIP_STEP_Y
-		    || overlaps_pixels(x2_game.ship_x, x2_game.ship_y, x2_game.scroll_y))
+		    || (!x2_game.dying && overlaps_pixels(x2_game.ship_x, x2_game.ship_y, x2_game.scroll_y)))
 		{
 			if (failures < 5)
 				printf("FAIL %s: tick %ld ship (%d,%d) scroll %u overlaps scenery or left the play area\n", name, t,
@@ -230,14 +262,78 @@ static void run(const char *name, uint8_t (*input)(long tick), long ticks)
 	}
 	if (x2_game.dropped)
 	{
-		printf("FAIL %s: %u objects did not fit in the pools\n", name, x2_game.dropped);
+		printf("FAIL %s: %u enemies did not fit in the pool\n", name, x2_game.dropped);
 		failures++;
 	}
 	printf("%-11s %6ld ticks: ship (%3d,%3d) x %3d..%3d scroll %4u rewinds %5u crushed %u shot-ticks %ld\n", name, ticks,
 	       x2_game.ship_x, x2_game.ship_y, min_x, max_x, x2_game.scroll_y, x2_game.rewinds, x2_game.crushed, live);
-	printf("            lives %u, waves started %u, enemies %u (shot or rammed %u, flew off %u); most at once: %d enemies, %d bullets, %d explosions\n",
-	       x2_game.deaths + 1, x2_game.waves_started, x2_game.spawned, x2_game.killed, x2_game.escaped,
+	printf("            lives lost %u, games %u, waves started %u, enemies %u (shot or rammed %u, flew off %u); most at once: %d enemies, %d bullets, %d explosions\n",
+	       x2_game.deaths, x2_game.game_overs + 1, x2_game.waves_started, x2_game.spawned, x2_game.killed, x2_game.escaped,
 	       max_enemies, max_bullets, max_blasts);
+}
+
+/* Fly the whole level so that everything in it gets placed and run: fire all the time,
+ * never run out of energy, and whenever the ship is held up by scenery for four seconds
+ * (or crushed) resume a little further on at a free spot, the way play resumes after a
+ * lost life.  Same checks after every tick as the other scenarios. */
+static void tour(void)
+{
+	long t, moved = 0;
+	unsigned last, mark;
+	int stuck = 0, x;
+	const char *why;
+
+	memcpy(map, first_map, (size_t)map_len);
+	x2_game.crushed = x2_game.rewinds = 0;
+	x2_game.deaths = x2_game.game_overs = x2_game.waves_started = x2_game.spawned = x2_game.killed = 0;
+	x2_game.escaped = x2_game.dropped = x2_game.bullets_lost = 0;
+	max_enemies = max_bullets = max_blasts = 0;
+	game_start_level(level_no);
+	last = x2_game.scroll_y;
+	for (t = 0; t < 60000 && x2_game.scroll_y > 16; t++)
+	{
+		x2_game.energy = x2_game.dying ? 0 : X2_SHIP_ENERGY;
+		x2_game.lives = X2_LIVES;
+		game_tick((t & 1) ? X2_PAD_FIRE : 0);
+		why = check_objects();
+		if (!why && !x2_game.dying && overlaps_pixels(x2_game.ship_x, x2_game.ship_y, x2_game.scroll_y))
+			why = "the ship overlaps scenery";
+		if (why)
+		{
+			if (failures < 5)
+				printf("FAIL tour: tick %ld scroll %u: %s\n", t, x2_game.scroll_y, why);
+			failures++;
+		}
+		if (x2_game.scroll_y < last && !x2_game.dying)
+		{
+			last = x2_game.scroll_y;
+			stuck = 0;
+			continue;
+		}
+		if (++stuck < 60 && !x2_game.dying)
+			continue;
+		mark = x2_game.wave_mark;                  /* move on, without skipping any wave */
+		for (last = (last > 16 ? last - 16 : 0), x = 0; last > 16 && !x; last -= x ? 0 : 16)
+			for (x = 296; x >= 24 && overlaps_pixels(x, X2_SHIP_START_Y, last); x -= 8)
+				;
+		if (x < 24)
+			x = 0;
+		if (!x)
+			break;
+		game_resume_at((int16_t)x, (uint16_t)last);
+		x2_game.wave_mark = (uint16_t)mark;
+		stuck = 0;
+		moved++;
+	}
+	if (x2_game.dropped)
+	{
+		printf("FAIL tour: %u enemies did not fit in the pool\n", x2_game.dropped);
+		failures++;
+	}
+	printf("tour        %6ld ticks: reached scroll %u, moved on %ld times, waves started %u of %u, crushed %u\n", t,
+	       x2_game.scroll_y, moved, x2_game.waves_started, levels[level_no - 1]->n_waves, x2_game.crushed);
+	printf("            objects %u (shot or rammed %u, flew off %u); most at once: %d enemies, %d bullets, %d explosions; bullets not fired for want of a sprite: %u\n",
+	       x2_game.spawned, x2_game.killed, x2_game.escaped, max_enemies, max_bullets, max_blasts, x2_game.bullets_lost);
 }
 
 static uint8_t hold_left(long t) { (void)t; return X2_PAD_LEFT; }
@@ -260,7 +356,11 @@ int main(int argc, char *argv[])
 	const char *common = argc > 2 ? argv[2] : "extracted/assets/common";
 
 	tiles = load(level, "tiles.bin", &tiles_len);
-	map = load(level, "map_f256.bin", NULL);
+	first_map = load(level, "map_f256.bin", &map_len);
+	map = malloc((size_t)map_len);
+	if (!map)
+		return 2;
+	memcpy(map, first_map, (size_t)map_len);
 	solid = load(level, "solid.bin", NULL);
 	mask = load(common, "ship_mask.bin", NULL);
 	if (argc > 3)
@@ -271,6 +371,7 @@ int main(int argc, char *argv[])
 	run("hold up", hold_up, 5000);
 	run("up + fire", up_and_fire, 5000);
 	run("random", random_pad, 200000);
+	tour();
 	printf(failures ? "FAILED: %ld bad ticks\n" : "OK: no ship/scenery overlap, no shot or enemy contact left standing, pools and tables in range\n", failures);
 	return failures ? 1 : 0;
 }

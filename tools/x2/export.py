@@ -118,22 +118,34 @@ def export_sprites(frames, pal, outdir, name):
     return len(blob), sum(1 for e in index if e["f256"] is None), index
 
 
-def export_level(data, outdir, n):
-    """Tiles, map, palette and sprites of one level module in both flavours."""
+def export_level(data, outdir, n, extra_words=()):
+    """Tiles, map, palette and sprites of one level module in both flavours.  `extra_words`
+    are map words the game writes into the map later (fixed creatures), so their tiles
+    are exported too."""
     os.makedirs(outdir, exist_ok=True)
     hdr = gfx.level_header(data)
     pal = gfx.palette_at(data, hdr["palette"] - gfx.LEVEL_BASE)
     rows = gfx.level_map(data, hdr)
     limit = (len(data) - (hdr["tile_base"] - gfx.LEVEL_BASE)) // 16 - 12
     words = sorted({w for row in rows for w in row if w and (w & 0x7FFF) < limit})
+    words += sorted({w for w in extra_words if w and (w & 0x7FFF) < limit} - set(words))   # after the map's own
     ids = {0: 0}
     ids.update({w: i + 1 for i, w in enumerate(words)})   # tile id 0 = empty
     tiles = [bytes(256)] + [tile_pixels(data, hdr, w) for w in words]
 
     with open(os.path.join(outdir, "tiles.bin"), "wb") as fh:      # 256 bytes per tile, 256 tiles per set
         fh.write(b"".join(tiles))
+    solid = [tile_solidity(t) for t in tiles]
     with open(os.path.join(outdir, "solid.bin"), "wb") as fh:      # 32 bytes per tile, see tile_solidity
-        fh.write(b"".join(tile_solidity(t) for t in tiles))
+        fh.write(b"".join(solid))
+    # the same without repeats, for machines short of memory: one byte per tile naming its mask
+    masks = sorted(set(solid))
+    if len(masks) > 256:
+        raise ValueError(f"level {n}: {len(masks)} different tile masks do not fit a byte index")
+    with open(os.path.join(outdir, "solid_masks.bin"), "wb") as fh:
+        fh.write(b"".join(masks))
+    with open(os.path.join(outdir, "solid_index.bin"), "wb") as fh:
+        fh.write(bytes(masks.index(m) for m in solid))
     with open(os.path.join(outdir, "palette.clut"), "wb") as fh:
         fh.write(clut(pal))
     with open(os.path.join(outdir, "map_f256.bin"), "wb") as fh:   # 300 x 20 entries, row 0 first
@@ -154,7 +166,7 @@ def export_level(data, outdir, n):
     with open(os.path.join(outdir, "level.json"), "w") as fh:
         json.dump(meta, fh)
     return dict(level=n, tiles=len(tiles), tile_sets=(len(tiles) + 255) // 256, tile_bytes=len(tiles) * 256,
-                sprite_frames=len(frames), sprite_bytes=sprite_bytes, oversize_sprites=oversize, frame_index=index)
+                sprite_frames=len(frames), sprite_bytes=sprite_bytes, oversize_sprites=oversize, frame_index=index, tile_ids=ids)
 
 
 # F256K memory layout used by src/f256k_main.c (512 KB machine, program in the low 64 KB)
@@ -260,11 +272,22 @@ def write_data_header(path, n, level_index, enemies):
     lines += ["\t{%d, %d, %d, %d}," % (d["score"], d["anim"], d["flags"], d["next"]) for d in e["defs"]] + ["};"]
     lines += _array("uint16_t", p + "anims", e["anims"], 12) + _array("int16_t", p + "paths", e["paths"])
     lines += _array("uint16_t", p + "path_start", e["path_start"])
+    lines += [f"static const struct x2_fixed {p}fixed[] = {{"]
+    lines += ["\t{%d, %d, %d, %d, %d, %d}," % (f["scroll"], f["type"], f["param"], f["x"], f["y"], f["side"])
+              for f in e["fixed"]] + ["};"]
+    lines += [f"static const struct x2_fixed_def {p}fixed_defs[] = {{"]
+    for d in e["fixed_defs"]:
+        lines.append("\t{%d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, {%d, %d}, {%d, %d}, {%d, %d}, {%d, %d}}," % (
+            d["kind"], *d["box"], d["frames"], d["shift"], d["rows"], d["fire_at"], d["rate"], *d["bullet"],
+            d["bullet_speed"], d["energy"], d["bullet_frame"], d["score"], *d["cell_dx"], *d["a"], *d["b"], *d["c"]))
+    lines += ["};"] + _array("uint16_t", p + "fixed_tiles", e["fixed_tiles"] or [0])
     lines += ["", f"static const struct x2_level_data x2_level{n}_data = {{",
               f"\t{p}frames, {len(level_index)},", f"\t{p}waves, {len(e['waves'])},",
               f"\t{p}defs, {e['types']},", f"\t{p}anims,", f"\t{p}paths, {p}path_start, {len(e['path_start'])},",
               f"\t{e['explosion_small']}, {e['explosion_big']}, {e['bullet_frame']},",
-              f"\t{e['energy_small']}, {e['energy_big']},", "};", "", "#endif"]
+              f"\t{e['energy_small']}, {e['energy_big']},",
+              f"\t{p}fixed, {len(e['fixed'])}, {p}fixed_defs, {len(e['fixed_defs'])}, {p}fixed_tiles,",
+              f"\t{e['ship_explosion']},", "};", "", "#endif"]
     with open(path, "w") as fh:
         fh.write("\n".join(lines) + "\n")
 
@@ -284,7 +307,8 @@ def write_f256_header(path, n, level, main_bytes, assets_rel="../extracted/asset
     lines += _embed_chunks("lspr", F256_LEVEL_SPRITES_ADDR, level["sprite_bytes"], f"{lv}/level_sprites.bin")
     lines += _embed_chunks("mspr", F256_MAIN_SPRITES_ADDR, main_bytes, f"{assets_rel}/common/main_sprites.bin")
     lines += ["#pragma data(data)", "", "static const char x2_clut[] = {", f"\t#embed \"{lv}/palette.clut\"", "};",
-              "static const char x2_tile_solid[] = {", f"\t#embed \"{lv}/solid.bin\"", "};",
+              "static const char x2_tile_solid[] = {", f"\t#embed \"{lv}/solid_masks.bin\"", "};",
+              "static const char x2_tile_mask[] = {", f"\t#embed \"{lv}/solid_index.bin\"", "};",
               "static const char x2_ship_mask[] = {", f"\t#embed \"{assets_rel}/common/ship_mask.bin\"", "};"]
     with open(path, "w") as fh:
         fh.write("\n".join(lines) + "\n")

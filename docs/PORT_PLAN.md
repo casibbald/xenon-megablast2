@@ -15,7 +15,8 @@ Both are fed by `tools/export_assets.py` (after `tools/extract.py`):
 | `level_sprites.bin` + `.json` | F256K | sprite frames padded to 8/16/24/32-pixel cells, with hotspots and sizes |
 | `tiles.png`, `level_sprites.png` | Bevy | RGBA atlases (16 tiles per row; sprite cells on a 34-pixel pitch) |
 | `level.json`, `level_sprites.json` | Bevy | map as tile ids, masked-tile list, palette, frame rectangles, hotspots and collision boxes |
-| `waves.json` | Bevy | wave triggers, wave definitions, animation tables and flight paths as plain lists |
+| `waves.json` | Bevy | wave triggers, wave definitions, animation tables, flight paths, fixed creatures and restart points as plain lists |
+| `solid.bin`, `solid_masks.bin` + `solid_index.bin` | both | which pixels of each tile stop the ship: 32 bytes per tile, or each different mask once plus one byte per tile |
 
 `assets/common/` holds the main program's sprites (player, shots, power-ups, HUD).
 The F256K tile data has been checked by rebuilding the level 1 and level 4 maps from
@@ -41,24 +42,41 @@ The F256K tile data has been checked by rebuilding the level 1 and level 4 maps 
 `make deps` clones all of these into `third_party/` (git-ignored); `make toolchain`
 builds oscar64; `make f256k` builds `build/xenon2.pgz`.
 
-Current state: `src/f256k_main.c` + `src/main.c` + `src/game.c` compile to a 257 KB PGZ
+Current state: `src/f256k_main.c` + `src/main.c` + `src/game.c` compile to a 276 KB PGZ
 (level 1 tiles at $010000, map at $028000, level sprites at $02C000, common sprites at
-$04C000, 32 KB of program and tables from $0280). In the Foenijs web emulator
+$04C000, 30 KB of program and tables from $0280). In the Foenijs web emulator
 (https://www.white-flame.com/foenijs/, F256K model) it shows the level 1 map with the
 right colours, scrolls it at one pixel per tick (15 ticks a second), draws the player
 ship with its tilt frames, moves it with the original's speeds, rewinds it out of the
-walls and fires the standard twin shot; the attack waves fly their paths, can be shot
-(explosion, score) and hurt the ship when they touch it. Sprite slots: ship 0, shots
-1-16, enemies 17-40, enemy bullets 41-52, explosions 53-60. Keyboard and joystick input
-are untested, there is no energy or score display yet, and it has not run on real
-hardware.
+walls and fires the standard twin shot. The attack waves fly their paths, can be shot
+(explosion, score) and hurt the ship when they touch it; the growths on the walls
+animate, shoot and can be destroyed; a status panel under the play area shows energy,
+score and lives; a destroyed ship explodes and play resumes at the last restart point.
+Sprite slots: ship 0, shots 1-16, enemies 17-40, enemy bullets 41-56, explosions 57-63
+(the most seen at once in `make test`: 23 enemies, 16 bullets, 6 explosions; in level 2
+one bullet in the whole level finds no free sprite and is not fired).
+Keyboard and joystick input are untested, and it has not run on real hardware.
 
-Two f256lib-oscar64 helpers are avoided because they did not work in that emulator:
-`platformSetGraphicMode()` (its bit layout is shifted by one, so GRAPH stays off and the
-screen is black - the port writes `$34` to `VKY_MSTR_CTRL_0` itself) and
-`graphicsWaitVerticalBlank()` (waits for raster row 482 and never returned - the port
-paces frames with a MicroKernel frame timer instead). Whether either also fails on the
-real machine is not known yet.
+Memory: oscar64's F256K target keeps program, tables, variables, heap and stack in
+$0280-$9FFF. To fit, the frame tables only list the sprite frames the game data names
+(115 for level 1 instead of 507), and the tile solidity masks are stored once each with
+a one-byte index per tile. About 4 KB is free. Level 1 now has 259 tiles (82 are only
+used by the animated growths), so it uses the second tile set.
+
+Things in the toolchain that did not work and are avoided:
+
+* f256lib `platformSetGraphicMode()`: its bit layout is shifted by one, so GRAPH stays
+  off and the screen is black - the port writes `VKY_MSTR_CTRL_0` itself.
+* f256lib `graphicsWaitVerticalBlank()`: waits for raster row 482 and never returned -
+  the port paces frames with a MicroKernel frame timer.
+* f256lib `textFillBox()` over more than one row: it works out the offset of each later
+  row with the text page mapped over the multiplier it uses - the port fills one row
+  per call.
+* oscar64 and `(int16_t)((uint32_t)v >> 16)`: the result was treated as never negative
+  and compared as unsigned (found because every wall slider still above the screen was
+  dropped as "far below it"). `whole()` in `src/game.c` uses a signed shift instead.
+
+Whether the first two also fail on the real machine is not known yet.
 
 To run a build in Foenijs: drop `build/xenon2.pgz` on "Drop here to save and run" (it
 needs an SD card image inserted from the Card Library first).
@@ -89,7 +107,8 @@ three frames exceed one sprite cell). The tile-set field of a map entry is bit 8
 * The craft must never fly over walls, and must never pass through the plants and
   creatures. Background (walls and wall growths): done in `src/game.c` with the
   original's own mask rule, and checked by `make test` on all five level maps.
-  The plants on the walls are map tiles, so the same rule covers them.
+  The growths on the walls are map tiles, so the same rule covers them, including the
+  pictures they change to while they animate and after they are destroyed.
   One deliberate difference from the original: it shows the ship overlapping scenery for
   a tick before rewinding it, the port finishes the rewind inside the tick.
   Flying creatures: the original's box test. The ship cannot pass through one - touching
@@ -107,9 +126,10 @@ read the same data files and follow the same core as its reference.
 ## Order of work
 
 1. Done: attack-wave, animation and flight-path tables; player, shots, wave enemies,
-   bullets, explosions and their collisions in the portable core.
-2. Next in the core: fixed creatures, the wave types that use level routines, capsules
-   and power-ups, bonus bubbles, losing a life, energy and score display, bosses, shop.
+   bullets, explosions and their collisions; level 1's fixed creatures; lives and
+   restart points; status panel.
+2. Next in the core: capsules and power-ups, bonus bubbles, the wave types and fixed
+   creatures that use routines of levels 2-5, game over, bosses, shop.
 3. Run it on the real F256K and fix what the hardware shows.
 4. Levels 2-5 as separate builds or loaded from the SD card.
 5. Bevy front end on the same data.

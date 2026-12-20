@@ -54,6 +54,9 @@ struct x2_wave
 #define X2_DEF_PARTS        0x02u   /* several sprites that live and die together */
 #define X2_DEF_FOLLOW       0x04u   /* this part stays on the first part instead of flying a path */
 #define X2_DEF_CAPSULE      0x08u
+#define X2_DEF_TILES        0x10u   /* fixed creature drawn as map tiles, not as a sprite */
+#define X2_DEF_SLIDER       0x20u   /* fixed creature that slides along the wall */
+#define X2_DEF_PASSIVE      0x40u   /* has done its job: shown, but nothing can touch it */
 #define X2_DEF_UNSUPPORTED  0x80u   /* uses a routine of its level that is not ported yet */
 #define X2_NO_DEF           0xffu
 
@@ -79,6 +82,41 @@ struct x2_wave_def
 #define X2_PATH_JUMP   8    /* target */
 #define X2_PATH_START  10   /* x, y */
 
+/* Fixed-creature trigger: placed when the scroll position first passes `scroll`. */
+struct x2_fixed
+{
+	uint16_t scroll;
+	uint8_t  type;           /* index into the fixed definitions */
+	uint8_t  param;          /* slider: how far it travels, in tiles */
+	uint16_t x, y;           /* position in the level, 8 more than its top-left corner */
+	uint8_t  side;           /* 0 = on the left wall (faces right), 1 = on the right wall */
+};
+
+#define X2_FIXED_NONE        0   /* a routine of its level that is not ported yet */
+#define X2_FIXED_CHECKPOINT  1   /* where play resumes after losing a life ($3D86) */
+#define X2_FIXED_TILES       2   /* 2 x 2 map tiles that animate and shoot sideways */
+#define X2_FIXED_SLIDER      3   /* sprite sliding up and down the wall, fires a three-way spread */
+
+/* What a fixed type does.  a, b, c are per side: for tiles, positions in the level's
+ * fixed_tiles table of the animation frames, the first picture and the destroyed
+ * picture; for a slider, a = its animation and b = its animation after firing. */
+struct x2_fixed_def
+{
+	uint8_t  kind;
+	uint8_t  box_x, box_y, box_w, box_h;   /* tiles: box from corner + (x, y), w and h further */
+	uint8_t  frames, shift, rows;          /* tiles: frames of rows x 2 tiles, each shown 1 << shift ticks */
+	uint8_t  fire_at;                      /* tiles: 0 = animates all the time and fires when its rate
+	                                          overflows; n = the overflow starts one run, it fires at step n */
+	uint8_t  rate;
+	uint8_t  bullet_x, bullet_y;           /* tiles: where one on the left wall releases its bullet */
+	uint8_t  bullet_speed;
+	uint8_t  energy;
+	uint16_t bullet_frame;
+	uint16_t score;
+	int8_t   cell_dx[2];                   /* tiles: columns to move over, per side */
+	uint16_t a[2], b[2], c[2];
+};
+
 struct x2_level_data
 {
 	const struct x2_frame *frames;   uint16_t n_frames;      /* frame ids continue after the main program's */
@@ -89,6 +127,10 @@ struct x2_level_data
 	uint16_t explosion_small, explosion_big;                 /* animations */
 	uint16_t bullet_frame;
 	uint8_t  energy_small, energy_big;                       /* hit points in the first round */
+	const struct x2_fixed *fixed;    uint16_t n_fixed;
+	const struct x2_fixed_def *fixed_defs;  uint8_t n_fixed_types;
+	const uint16_t *fixed_tiles;                             /* tile ids as stored in the map */
+	uint16_t ship_explosion;                                 /* animation */
 };
 
 #endif

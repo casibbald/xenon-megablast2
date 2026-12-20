@@ -11,8 +11,8 @@
  * When the ship does hit something the original rewinds it along its last recorded
  * positions (one step per tick, drawing the overlap meanwhile) and destroys it if 16
  * steps are not enough.  The port does the same rewind but finishes it inside the tick,
- * so an overlapping ship is never shown.  What happens after the ship is crushed is
- * provisional: the level simply restarts.
+ * so an overlapping ship is never shown.  A crushed ship, like one out of energy,
+ * explodes and costs a life; play resumes at the level's last restart point.
  *
  * Also here: the standard gun, the attack waves with their flight paths, enemy bullets,
  * explosions, and the two contact rules - a shot hits what its position is inside,
@@ -28,6 +28,8 @@ struct x2_game_state x2_game;
 
 static const struct x2_level_data *level_data;
 
+static void anim_start(struct x2_anim *a, uint16_t entry);
+
 const struct x2_frame *game_frame(uint16_t frame)
 {
 	if (frame < X2_MAIN_FRAMES)
@@ -42,17 +44,19 @@ uint16_t game_main_frames(void)
 
 uint16_t game_ship_frame(void)
 {
+	if (x2_game.dying)
+		return x2_game.ship_anim.frame;        /* its explosion */
 	return x2_ship_frames[x2_game.bank + X2_BANK_MAX];
+}
+
+uint8_t game_ship_visible(void)
+{
+	return !x2_game.ship_flash;
 }
 
 uint16_t game_shot_frame(void)
 {
 	return X2_SHOT_FRAME;
-}
-
-uint16_t game_bullet_frame(void)
-{
-	return level_data->bullet_frame;
 }
 
 static const uint8_t empty_cell[32];
@@ -110,43 +114,101 @@ uint8_t game_ship_hits_background(int16_t x, int16_t y)
 	return 0;
 }
 
-void game_start_level(uint8_t level)
+static void clear_objects(void)
 {
 	uint8_t i;
 
-	plat_load_level(level);
-	level_data = plat_level_data(level);
-	x2_game.level = level;
-	x2_game.scroll_delta = 0;
-	x2_game.wave_mark = X2_SCROLL_START;
-	x2_game.energy = X2_SHIP_ENERGY;
-	x2_game.ship_flash = 0;
-	x2_game.score = 0;
-	if (x2_game.random == 0)
-		x2_game.random = 0xace1u;
 	for (i = 0; i < X2_MAX_ENEMIES; i++)
 		x2_game.enemies[i].active = 0;
 	for (i = 0; i < X2_MAX_BULLETS; i++)
 		x2_game.bullets[i].active = 0;
 	for (i = 0; i < X2_MAX_BLASTS; i++)
 		x2_game.blasts[i].active = 0;
-	x2_game.scroll_y = X2_SCROLL_START;
-	x2_game.back_limit = X2_SCROLL_START - 1;
-	x2_game.scroll_speed = 0;
-	x2_game.boost_ticks = 0;
-	x2_game.ship_x = 160;
-	x2_game.ship_y = 160;
-	x2_game.bank = 0;
-	x2_game.speedup = 0;
-	x2_game.fire_held = 0;
 	for (i = 0; i < X2_MAX_SHOTS; i++)
 		x2_game.shots[i].active = 0;
+}
+
+/* Put the ship at (x, 176) with the level scrolled to `scroll`, nothing else around. */
+static void place_ship(int16_t x, uint16_t scroll)
+{
+	uint8_t i;
+
+	clear_objects();
+	x2_game.dying = 0;
+	x2_game.energy = X2_SHIP_ENERGY;
+	x2_game.ship_flash = 0;
+	x2_game.scroll_delta = 0;
+	x2_game.scroll_y = scroll;
+	x2_game.scroll_speed = 0;
+	x2_game.boost_ticks = 0;
+	x2_game.ship_x = x;
+	x2_game.ship_y = X2_SHIP_START_Y;
+	x2_game.bank = 0;
+	x2_game.fire_held = 0;
 	for (i = 0; i < X2_HISTORY; i++)
 	{
 		x2_game.history[i].scroll = x2_game.scroll_y;
 		x2_game.history[i].x = x2_game.ship_x;
 		x2_game.history[i].y = x2_game.ship_y;
 	}
+}
+
+/* $7708: a level starts with both trigger marks far away, so everything listed at or
+ * before the starting position is placed on the first tick. */
+void game_start_level(uint8_t level)
+{
+	plat_load_level(level);
+	level_data = plat_level_data(level);
+	x2_game.level = level;
+	x2_game.lives = X2_LIVES;
+	x2_game.score = 0;
+	x2_game.speedup = 0;
+	if (x2_game.random == 0)
+		x2_game.random = 0xace1u;
+	place_ship(X2_SHIP_START_X, X2_SCROLL_START);
+	x2_game.back_limit = X2_SCROLL_START - 1;
+	x2_game.wave_mark = X2_FIRST_MARK;
+	x2_game.fixed_mark = X2_FIRST_MARK;
+	x2_game.checkpoint_x = X2_SHIP_START_X;
+	x2_game.checkpoint_scroll = X2_SCROLL_START;
+}
+
+/* $7586: play resumes with the ship at (x, 176) and the level scrolled to `scroll`:
+ * nothing moving is left, waves start again from there and the fixed creatures that
+ * would be in view are placed again. */
+void game_resume_at(int16_t x, uint16_t scroll)
+{
+	place_ship(x, scroll);
+	x2_game.back_limit = scroll;
+	x2_game.wave_mark = scroll + 1;
+	x2_game.fixed_mark = scroll + 1 + (X2_SCREEN_ROWS - 1);
+}
+
+/* $6536: the ship explodes where it is; nothing can touch it meanwhile. */
+static void kill_ship(void)
+{
+	uint8_t i;
+
+	x2_game.dying = 1;
+	x2_game.energy = 0;
+	anim_start(&x2_game.ship_anim, level_data->ship_explosion);
+	for (i = 0; i < X2_MAX_SHOTS; i++)
+		x2_game.shots[i].active = 0;
+}
+
+/* $7C58, $7586: one life less.  Play resumes at the last restart point the level has
+ * passed, with the screen cleared and the fixed creatures in view placed again.
+ * Losing the last life is provisional: the level simply starts again. */
+static void lose_life(void)
+{
+	x2_game.deaths++;
+	if (--x2_game.lives == 0)
+	{
+		x2_game.game_overs++;
+		game_start_level(x2_game.level);
+		return;
+	}
+	game_resume_at(x2_game.checkpoint_x, x2_game.checkpoint_scroll);
 }
 
 /* The original halves with ASR, which rounds toward minus infinity. */
@@ -294,9 +356,13 @@ static void rewind_step(uint8_t pad)
  * the standard enemy routine animates each one, moves it along a flight-path script
  * and lets it shoot ($9A40).  Positions are on screen, not in the level. */
 
+/* Whole pixels of a 16.16 position.  A signed shift on purpose: written as
+ * (int16_t)((uint32_t)v >> 16), oscar64 took the result for a value that is never
+ * negative and compared it as unsigned (every slider still above the screen counted
+ * as far below it). */
 static int16_t whole(int32_t v)
 {
-	return (int16_t)((uint32_t)v >> 16);
+	return (int16_t)(v >> 16);
 }
 
 static int32_t fixed(int16_t v)
@@ -568,6 +634,8 @@ static void follow_path(struct x2_enemy *e)
 	}
 }
 
+static uint8_t rate_overflows(struct x2_enemy *e, uint8_t rate);
+
 /* $39C8: direction for a target right and below; 2 = right, 3 = diagonal, 4 = down. */
 static uint8_t octant(uint16_t dx, uint16_t dy)
 {
@@ -595,7 +663,7 @@ static uint8_t aim(int16_t dx, int16_t dy)
 	return d;
 }
 
-static void spawn_bullet(int16_t x, int16_t y, uint8_t dir)
+static void spawn_bullet(int16_t x, int16_t y, uint8_t dir, uint16_t frame, uint8_t speed)
 {
 	uint8_t i;
 
@@ -604,11 +672,13 @@ static void spawn_bullet(int16_t x, int16_t y, uint8_t dir)
 		{
 			x2_game.bullets[i].active = 1;
 			x2_game.bullets[i].dir = dir;
+			x2_game.bullets[i].frame = frame;
+			x2_game.bullets[i].speed = speed;
 			x2_game.bullets[i].x = fixed(x);
 			x2_game.bullets[i].y = fixed(y);
 			return;
 		}
-	x2_game.dropped++;
+	x2_game.bullets_lost++;
 }
 
 /* $9A48: a wave's fire rate fills a byte; each overflow is a shot, aimed at the ship
@@ -616,22 +686,201 @@ static void spawn_bullet(int16_t x, int16_t y, uint8_t dir)
 static void enemy_fire(struct x2_enemy *e)
 {
 	uint8_t rate = e->fire_rate, dir;
-	uint16_t acc;
 
 	if (rate == 0)
 		return;
 	while (rate >= 100)
 		rate -= 100;
-	acc = (uint16_t)e->fire_acc + rate;
-	e->fire_acc = (uint8_t)acc;
-	if (acc < 256)
+	if (!rate_overflows(e, rate))
 		return;
-	e->fire_acc = (uint8_t)(next_random() & 0x3f);
 	if (e->fire_rate < 100)
 		dir = (uint8_t)(next_random() & 7);
 	else
 		dir = aim(x2_game.ship_x - whole(e->x), x2_game.ship_y - whole(e->y));
-	spawn_bullet(whole(e->x), whole(e->y), dir);
+	spawn_bullet(whole(e->x), whole(e->y), dir, level_data->bullet_frame, X2_BULLET_SPEED);
+}
+
+/* -------------------------------------------------------- fixed creatures
+ * The second trigger table places things at a spot in the level ($3E00).  Type 0 is
+ * the main program's restart point; the rest are routines of each level module.
+ * Level 1's are ported: three kinds of growth made of 2 x 2 map tiles that animate by
+ * rewriting those tiles, shoot sideways and leave a wrecked picture when destroyed
+ * ($4F4CE, $4F602, $4F7A2, hit routine $63A8), and a creature that slides along the
+ * wall and fires a spread when level with the ship ($4F8DC). */
+
+static void put_tiles(const struct x2_enemy *e, const uint16_t *t, uint8_t rows)
+{
+	uint8_t col = (uint8_t)(whole(e->x) >> 4), r;
+	uint16_t row = (uint16_t)whole(e->y) >> 4;
+
+	if (col >= X2_MAP_COLUMNS - 1)
+		return;
+	for (r = 0; r < rows && row + r < X2_MAP_ROWS; r++, t += 2)
+	{
+		plat_set_map_tile(col, row + r, t[0]);
+		plat_set_map_tile(col + 1, row + r, t[1]);
+	}
+}
+
+static void set_tiles_box(struct x2_enemy *e)
+{
+	const struct x2_fixed_def *d = &level_data->fixed_defs[e->pickup];
+
+	e->x1 = whole(e->x) + d->box_x;
+	e->x2 = e->x1 + d->box_w;
+	e->y1 = whole(e->y) - (int16_t)x2_game.scroll_y + d->box_y;
+	e->y2 = e->y1 + d->box_h;
+}
+
+static void start_fixed(const struct x2_fixed *f)
+{
+	const struct x2_level_data *lv = level_data;
+	const struct x2_fixed_def *d;
+	struct x2_enemy *e;
+	uint8_t slot;
+
+	if (f->type >= lv->n_fixed_types)
+		return;
+	d = &lv->fixed_defs[f->type];
+	if (d->kind == X2_FIXED_CHECKPOINT)            /* $3D86 */
+	{
+		x2_game.checkpoint_x = (int16_t)f->x;
+		x2_game.checkpoint_scroll = f->scroll;
+		return;
+	}
+	if (d->kind == X2_FIXED_NONE)
+		return;
+	slot = free_enemy();
+	if (slot == X2_NO_SLOT)
+	{
+		x2_game.dropped++;
+		return;
+	}
+	e = &x2_game.enemies[slot];
+	e->active = 1;
+	e->head = slot;
+	e->flash = 0;
+	e->pickup = f->type;
+	e->speed = f->side;
+	e->fire_rate = 0;
+	e->fire_acc = 0;
+	e->energy = d->energy;
+	e->score = d->score;
+	e->count = 0;
+	x2_game.spawned++;
+	if (d->kind == X2_FIXED_TILES)
+	{
+		e->flags = X2_DEF_TILES;
+		e->x = fixed((int16_t)f->x - 8 + d->cell_dx[f->side] * 16);
+		e->y = fixed((int16_t)f->y - 8);
+		e->anim.frame = 0;
+		e->anim.ticks = 0;
+		e->x1 = e->y1 = e->x2 = e->y2 = 1000;      /* until its first update */
+		put_tiles(e, lv->fixed_tiles + d->b[f->side], 2);
+		return;
+	}
+	e->flags = X2_DEF_SLIDER | X2_DEF_BIG;         /* $4FCE4 */
+	e->x = fixed((int16_t)f->x - 8 + (f->side ? 16 : 0));
+	e->y = fixed((int16_t)f->y - 8 - (int16_t)x2_game.scroll_y);
+	anim_start(&e->anim, d->a[f->side]);
+	e->count = -1;
+	e->path = (uint16_t)f->param << 4;
+	e->turn_rate = (int16_t)e->path;
+	set_box(e);
+}
+
+static void start_fixeds(void)
+{
+	const struct x2_fixed *f = level_data->fixed;
+	uint16_t i, now = x2_game.scroll_y, mark = x2_game.fixed_mark;
+
+	for (i = level_data->n_fixed; i; i--, f++)
+		if (mark > f->scroll && now <= f->scroll)
+			start_fixed(f);
+	if (now < mark)
+		x2_game.fixed_mark = now;
+}
+
+/* The shooting rule shared by everything that shoots: the rate fills a byte and each
+ * overflow is one shot, after which the byte restarts somewhere at random. */
+static uint8_t rate_overflows(struct x2_enemy *e, uint8_t rate)
+{
+	uint16_t acc = (uint16_t)e->fire_acc + rate;
+
+	e->fire_acc = (uint8_t)acc;
+	if (acc < 256)
+		return 0;
+	e->fire_acc = (uint8_t)(next_random() & 0x3f);
+	return 1;
+}
+
+static void update_tiles(struct x2_enemy *e)
+{
+	const struct x2_fixed_def *d = &level_data->fixed_defs[e->pickup];
+	uint8_t side = e->speed;
+	int16_t steps = (int16_t)d->frames << d->shift;
+	int16_t y = whole(e->y), gone = (int16_t)(x2_game.back_limit + X2_BEHIND);
+
+	if (y > gone)
+	{
+		e->active = 0;                             /* scrolled away for good */
+		return;
+	}
+	set_tiles_box(e);
+	put_tiles(e, level_data->fixed_tiles + d->a[side] + (uint16_t)(e->count >> d->shift) * d->rows * 2, d->rows);
+	if (d->fire_at == 0)
+	{
+		if (++e->count == steps)
+			e->count = 0;
+		if (!rate_overflows(e, d->rate))
+			return;
+	}
+	else
+	{
+		if (e->count == 0 && !rate_overflows(e, d->rate))
+			return;
+		if (++e->count == steps)
+		{
+			e->count = 0;
+			return;
+		}
+		if (e->count != d->fire_at)
+			return;
+	}
+	spawn_bullet(whole(e->x) + (side ? 0 : d->bullet_x), whole(e->y) - (int16_t)x2_game.scroll_y + d->bullet_y,
+	             side ? 6 : 2, d->bullet_frame, d->bullet_speed);
+}
+
+static void update_slider(struct x2_enemy *e)
+{
+	const struct x2_fixed_def *d = &level_data->fixed_defs[e->pickup];
+	uint8_t side = e->speed, k;
+	int16_t y = whole(e->y), gone = (int16_t)(x2_game.back_limit + X2_BEHIND - x2_game.scroll_y), dy;
+
+	if (y > gone || !anim_tick(&e->anim))
+	{
+		e->active = 0;
+		return;
+	}
+	e->y += fixed(x2_game.scroll_delta);           /* it belongs to the level */
+	if (e->count == 0)
+		return;
+	dy = whole(e->y) - x2_game.ship_y;
+	if (dy <= 10 && dy >= -30 && (uint8_t)next_random() < 50)
+	{
+		e->count = 0;
+		e->flags |= X2_DEF_PASSIVE;                /* the original moves it out of the hit list */
+		e->x1 = e->y1 = e->x2 = e->y2 = 1000;
+		anim_start(&e->anim, d->b[side]);
+		for (k = 3; k-- > 0;)
+			spawn_bullet(whole(e->x), whole(e->y) + 7, (side ? 5 : 1) + k, d->bullet_frame, d->bullet_speed);
+		return;
+	}
+	e->y += fixed(e->count);
+	e->turn_rate += e->count;
+	if (e->turn_rate == 0 || e->turn_rate == (int16_t)e->path)
+		e->count = -e->count;
+	set_box(e);
 }
 
 static void update_enemies(void)
@@ -645,6 +894,16 @@ static void update_enemies(void)
 		if (!e->active)
 			continue;
 		e->flash = 0;
+		if (e->flags & X2_DEF_TILES)
+		{
+			update_tiles(e);
+			continue;
+		}
+		if (e->flags & X2_DEF_SLIDER)
+		{
+			update_slider(e);
+			continue;
+		}
 		if (!anim_tick(&e->anim))
 		{
 			retire_object(e->head);
@@ -702,6 +961,18 @@ static void hit_enemy(uint8_t slot, uint8_t damage)
 	for (i = 0; i < X2_MAX_ENEMIES; i++)
 		if (x2_game.enemies[i].active && x2_game.enemies[i].head == head)
 			x2_game.enemies[i].flash = 1;
+	if (h->flags & X2_DEF_TILES)                   /* $63A8 */
+	{
+		h->energy -= damage;
+		if (h->energy > 0)
+			return;
+		x2_game.score += h->score;
+		x2_game.killed++;
+		spawn_blast(whole(h->x) + 16, whole(h->y) + 16 - (int16_t)x2_game.scroll_y, 1);
+		put_tiles(h, level_data->fixed_tiles + level_data->fixed_defs[h->pickup].c[h->speed], 2);
+		h->active = 0;
+		return;
+	}
 	if (!(h->flags & X2_DEF_CAPSULE))
 	{
 		h->energy -= damage;
@@ -731,28 +1002,34 @@ static void hurt_ship(uint8_t damage)
 
 /* $6734/$38C4: the ship's box against every enemy's.  Touching costs the ship energy
  * and hits the enemy with more than any of them can take, so nothing is ever left
- * overlapping the ship.  (The original handles one enemy per tick; this handles all.) */
-static void touch_enemies(void)
+ * overlapping the ship.  (The original handles one enemy per tick; this handles all.)
+ * Returns 1 if a tile creature was destroyed, because its wreck changes the scenery. */
+static uint8_t touch_enemies(void)
 {
 	struct x2_enemy *e;
 	int16_t box[4];
-	uint8_t i;
+	uint8_t i, wrecked = 0;
 
 	game_ship_box(box);
 	for (i = 0; i < X2_MAX_ENEMIES; i++)
 	{
 		e = &x2_game.enemies[i];
+		if (e->active && (e->flags & X2_DEF_TILES) && e->x1 != 1000)
+			set_tiles_box(e);                      /* the level has scrolled since its update */
 		if (!e->active || e->x2 < box[0] || e->x1 > box[2] || e->y2 < box[1] || e->y1 > box[3])
 			continue;
 		hurt_ship((e->flags & X2_DEF_BIG) ? 2 * X2_TOUCH_DAMAGE : X2_TOUCH_DAMAGE);
+		if (e->flags & X2_DEF_TILES)
+			wrecked = 1;
 		hit_enemy(i, X2_RAM_DAMAGE);
 	}
+	return wrecked;
 }
 
 /* $4180: enemy bullets fly straight, drift with the scrolling level and hurt on touch. */
 static void update_bullets(void)
 {
-	const struct x2_frame *f = game_frame(level_data->bullet_frame);
+	const struct x2_frame *f;
 	struct x2_bullet *b;
 	int16_t box[4], x, y;
 	uint8_t i;
@@ -763,15 +1040,18 @@ static void update_bullets(void)
 		b = &x2_game.bullets[i];
 		if (!b->active)
 			continue;
-		b->x += (int32_t)x2_bullet_dx[b->dir] * (X2_BULLET_SPEED * 4);
-		b->y += (int32_t)x2_bullet_dy[b->dir] * (X2_BULLET_SPEED * 4) + fixed(x2_game.scroll_delta);
+		b->x += (int32_t)x2_bullet_dx[b->dir] * (b->speed * 4);
+		b->y += (int32_t)x2_bullet_dy[b->dir] * (b->speed * 4) + fixed(x2_game.scroll_delta);
 		x = whole(b->x);
 		y = whole(b->y);
-		if ((uint16_t)x >= 320 || (uint16_t)y >= 192)
+		if ((uint16_t)x >= 320 || (uint16_t)y >= X2_SCREEN_ROWS)
 		{
 			b->active = 0;
 			continue;
 		}
+		if (x2_game.dying)
+			continue;
+		f = game_frame(b->frame);
 		x += f->box_x - f->hot_x;
 		y += f->box_y - f->hot_y;
 		if (x + f->box_w - 1 < box[0] || x > box[2] || y + f->box_h - 1 < box[1] || y > box[3])
@@ -849,9 +1129,21 @@ void game_tick(uint8_t pad)
 	uint8_t steps = 0;
 
 	x2_game.ship_flash = 0;
+	if (x2_game.dying)                         /* the world carries on while the ship explodes */
+	{
+		update_enemies();
+		update_bullets();
+		update_blasts();
+		if (x2_game.ship_anim.ticks == 0)          /* its last frame has been shown */
+			lose_life();
+		else
+			anim_tick(&x2_game.ship_anim);
+		return;
+	}
 	move_ship(pad);
 	fire_gun(pad);
 	start_waves();
+	start_fixeds();
 	update_enemies();
 	move_shots();
 	update_bullets();
@@ -859,27 +1151,27 @@ void game_tick(uint8_t pad)
 	remember_position();
 	x2_game.scroll_delta = 0;
 	scroll_level(pad);
-	while (game_ship_hits_background(x2_game.ship_x, x2_game.ship_y))
+	do                                         /* until the ship is clear of scenery and creatures */
 	{
-		if (steps == 0)
+		while (game_ship_hits_background(x2_game.ship_x, x2_game.ship_y))
 		{
-			x2_game.bank = 0;
-			if ((uint16_t)(x2_game.scroll_y + X2_BACK_ROOM) > x2_game.back_limit)
-				x2_game.back_limit = x2_game.scroll_y + X2_BACK_ROOM;
+			if (steps == 0)
+			{
+				x2_game.bank = 0;
+				if ((uint16_t)(x2_game.scroll_y + X2_BACK_ROOM) > x2_game.back_limit)
+					x2_game.back_limit = x2_game.scroll_y + X2_BACK_ROOM;
+			}
+			if (steps == X2_HISTORY - 1)
+			{
+				x2_game.crushed++;             /* no way out: $6536 */
+				kill_ship();
+				return;
+			}
+			rewind_step(pad);
+			steps++;
 		}
-		if (steps == X2_HISTORY - 1)
-		{
-			x2_game.crushed++;                 /* $6536 in the original; provisional here */
-			game_start_level(x2_game.level);
-			return;
-		}
-		rewind_step(pad);
-		steps++;
 	}
-	touch_enemies();
+	while (touch_enemies());
 	if (x2_game.energy <= 0)
-	{
-		x2_game.deaths++;                      /* $6536 in the original; provisional here */
-		game_start_level(x2_game.level);
-	}
+		kill_ship();
 }

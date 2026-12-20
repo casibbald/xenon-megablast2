@@ -26,6 +26,7 @@ A_LOOP, A_END, A_HOLD = 0xFFFF, 0xFFFE, 0xFFFD      # animation terminators in t
 F_BIG, F_PARTS, F_FOLLOW, F_CAPSULE, F_UNSUPPORTED = 1, 2, 4, 8, 0x80
 NO_DEF = 0xFF
 
+SHIP_EXPLOSION = 0x2F50              # animation the ship plays when it is destroyed ($6536)
 CAPSULE_DEF = 0x3ADA                 # main program: definition used by wave type 0
 EXPLOSION_SMALL, EXPLOSION_BIG = 0x2EFE, 0x2F2A
 SINE_TABLE, SINE_LEN = 0x9C80, 320   # sine, amplitude 64, 256 steps per turn (+64 for cosine)
@@ -64,6 +65,9 @@ class Converter:
             self.anim_at[p] = len(self.anims) // 2
             self.anims += [self.frame(self._u32(p)), self._u16(p + 4)]
             p += 6
+            if self.anims[-1] == 0:            # zero ticks: the frame stays for ever ($34C2)
+                self.anims += [A_HOLD, 0]
+                return self.anim_at[addr]
         handler = self._u32(p + 4)
         slot = len(self.anims)
         self.anims += [A_HOLD, 0]
@@ -182,8 +186,118 @@ def energies(level_img):
     return out
 
 
-def convert(main_img, level_img, frame_ids):
-    """Everything one level needs for its waves, as plain lists and numbers."""
+# ---------------------------------------------------------------- fixed creatures
+# The second trigger table (header $14) places things at a spot in the level.  Type 0 is
+# the main program's restart point ($3D86).  Every other type is a routine of the level
+# module, so each level needs its own description here; only level 1's is decoded.
+# Addresses are where the level's code reads its tables and constants from.
+K_NONE, K_CHECKPOINT, K_TILES, K_SLIDER = 0, 1, 2, 3
+
+LEVEL1_FIXED = dict(
+    dispatch=(0xEB4, 0x4FBEC, 0x4FB60, 0x4FC64, 0x4FCE4), bullet_table=0x67BD2,
+    types={
+        # creatures drawn as 2 x 2 map tiles that animate, shoot sideways and can be destroyed
+        1: dict(kind=K_TILES, box=(0x0A, 4, 0x12, 0x18), frames=4, shift=2, rows=2, fire_at=0, rate=0x4F04F,
+                bullet=(0x20, 0x0E), bullet_index=0x4F050, bullet_speed=0x4F052, energy=0x4F05C, score=100,
+                cell_dx=(0, 0), anim=(0x4F88C, 0x4F8AC), first=(0x4F88C, 0x4F8AC), dead=(0x4F8D4, 0x4F8CC)),
+        2: dict(kind=K_TILES, box=(4, 4, 0x18, 0x18), frames=4, shift=0, rows=2, fire_at=0, rate=0x4F043,
+                bullet=(0x10, 0x0E), bullet_index=0x4F044, bullet_speed=0x4F046, energy=0x4F05A, score=100,
+                cell_dx=(-1, 0), anim=(0x4F5D2, 0x4F5B2), first=(0x4F5D2, 0x4F5B2), dead=(0x4F5FA, 0x4F5F2)),
+        3: dict(kind=K_TILES, box=(8, 8, 0x10, 0x10), frames=20, shift=1, rows=1, fire_at=0x18, rate=0x4F049,
+                bullet=(0x1A, 2), bullet_index=0x4F04A, bullet_speed=0x4F04C, energy=0x4F05E, score=100,
+                cell_dx=(0, 0), anim=(0x4F6FA, 0x4F74A), first=(0x4FCD4, 0x4FCDC), dead=(0x4F79A, 0x4F79A)),
+        # a sprite that slides up and down the wall and fires a three-way spread
+        4: dict(kind=K_SLIDER, anim=(0x4F3D4, 0x4F412), fired=(0x4F3F8, 0x4F436), bullet_index=0x4F054,
+                bullet_speed=0x4F056, energy=0x4F060, score=250),
+    })
+FIXED_SPECS = {1: LEVEL1_FIXED}
+
+
+def fixed_table(level_img):
+    """Trigger entries of the fixed creatures: scroll, type, a parameter, x, y in the level, side."""
+    out, p = [], struct.unpack_from(">I", level_img, 0x14)[0] - LEVEL
+    while struct.unpack_from(">h", level_img, p)[0] >= 0:
+        scroll, typ, _, param, x, y, side = struct.unpack_from(">7H", level_img, p)
+        out.append(dict(scroll=scroll, type=typ, param=param, x=x, y=y, side=1 if side else 0))
+        p += 14
+    return out
+
+
+def fixed_dispatch(level_img, types):
+    hook = 0x1A + struct.unpack_from(">h", level_img, 0x1A)[0]
+    if level_img[hook:hook + 10] != bytes.fromhex("d040d040247b00044ed2"):
+        return None
+    return struct.unpack_from(f">{types}I", level_img, hook + 10)
+
+
+def fixed_spec(level_img, n):
+    """The level's description if its code is the one that description was made from."""
+    spec = FIXED_SPECS.get(n)
+    if spec and fixed_dispatch(level_img, len(spec["dispatch"])) == spec["dispatch"]:
+        return spec
+    return None
+
+
+def _tile_words(level_img, t):
+    """(side 0, side 1) lists of map words for a tile creature: animation, first, dead."""
+    w = lambda addr, count: list(struct.unpack_from(f">{count}H", level_img, addr - LEVEL))
+    return [dict(anim=w(t["anim"][s], t["frames"] * t["rows"] * 2), first=w(t["first"][s], 4), dead=w(t["dead"][s], 4))
+            for s in (0, 1)]
+
+
+def fixed_tile_words(level_img, n):
+    """Map words the fixed creatures write, so the tile exporter includes those tiles."""
+    spec = fixed_spec(level_img, n)
+    words = set()
+    for t in (spec["types"].values() if spec else ()):
+        if t["kind"] == K_TILES:
+            for side in _tile_words(level_img, t):
+                for part in side.values():
+                    words.update(part)
+    return words
+
+
+def convert_fixed(conv, level_img, n, tile_ids):
+    """Trigger table, one definition per type and the tile ids those definitions use."""
+    table = fixed_table(level_img)
+    types = max(e["type"] for e in table) + 1
+    dispatch = fixed_dispatch(level_img, types)
+    spec = fixed_spec(level_img, n)
+    u16 = lambda addr: struct.unpack_from(">H", level_img, addr - LEVEL)[0]
+    blank = dict(kind=K_NONE, box=(0, 0, 0, 0), frames=0, shift=0, rows=0, fire_at=0, rate=0, bullet=(0, 0),
+                 bullet_speed=0, bullet_frame=0, energy=0, score=0, cell_dx=(0, 0), a=(0, 0), b=(0, 0), c=(0, 0))
+    defs, tiles = [], []
+
+    def put(words):
+        tiles.extend(tile_ids.get(w, 0) for w in words)
+        return len(tiles) - len(words)
+
+    for t in range(types):
+        d = dict(blank)
+        if dispatch and dispatch[t] == 0xEB4:
+            d["kind"] = K_CHECKPOINT
+        elif spec and t in spec["types"]:
+            s = spec["types"][t]
+            frame = struct.unpack_from(">I", level_img, spec["bullet_table"] + 4 * u16(s["bullet_index"]) - LEVEL)[0]
+            img, base = conv._img(frame)
+            d.update(kind=s["kind"], energy=u16(s["energy"]), score=s["score"], bullet_speed=u16(s["bullet_speed"]),
+                     bullet_frame=conv.frame(struct.unpack_from(">I", img, frame - base)[0]))
+            if s["kind"] == K_TILES:
+                sides = _tile_words(level_img, s)
+                d.update(box=s["box"], frames=s["frames"], shift=s["shift"], rows=s["rows"], fire_at=s["fire_at"],
+                         rate=u16(s["rate"] - 1) & 0xFF, bullet=s["bullet"], cell_dx=s["cell_dx"],
+                         a=tuple(put(x["anim"]) for x in sides), b=tuple(put(x["first"]) for x in sides),
+                         c=tuple(put(x["dead"]) for x in sides))
+            else:
+                d.update(a=tuple(conv.anim(x) for x in s["anim"]), b=tuple(conv.anim(x) for x in s["fired"]))
+        else:
+            conv.notes.append(f"fixed creature type {t}: a routine of its level, not ported")
+        defs.append(d)
+    return dict(fixed=table, fixed_defs=defs, fixed_tiles=tiles)
+
+
+def convert(main_img, level_img, frame_ids, n=0, tile_ids=None):
+    """Everything one level needs for its waves and fixed creatures, as plain lists and numbers."""
     waves = wave_table(level_img)
     types = max(w["type"] for w in waves) + 1
     conv = Converter(main_img, level_img, frame_ids)
@@ -212,11 +326,34 @@ def convert(main_img, level_img, frame_ids):
             defs += tail[1:]
     words, starts = paths(level_img)
     small, big = energies(level_img)
-    return dict(waves=[w for w in waves if w["type"] < types], defs=defs, types=types, anims=conv.anims,
+    fixed = convert_fixed(conv, level_img, n, tile_ids or {})
+    return dict(ship_explosion=conv.anim(SHIP_EXPLOSION), **fixed, waves=[w for w in waves if w["type"] < types], defs=defs, types=types, anims=conv.anims,
                 paths=words, path_start=starts, energy_small=small, energy_big=big,
                 explosion_small=conv.anim(EXPLOSION_SMALL), explosion_big=conv.anim(EXPLOSION_BIG),
                 bullet_frame=conv.frame(struct.unpack_from(">I", level_img, 0x28)[0]),
                 notes=conv.notes, missing_frames=sorted(conv.missing_frames))
+
+
+def _anim_frame_slots(anims):
+    """Positions in the flat animation table that hold a frame id."""
+    return [i for i in range(0, len(anims), 2) if anims[i] < A_HOLD]
+
+
+def frames_used(e):
+    """Frame ids named by a converted level."""
+    out = {e["anims"][i] for i in _anim_frame_slots(e["anims"])}
+    out.add(e["bullet_frame"])
+    out.update(d["bullet_frame"] for d in e["fixed_defs"])
+    return out
+
+
+def renumber_frames(e, ids):
+    """Copy of a converted level with its frame ids replaced through `ids`."""
+    out = dict(e, anims=list(e["anims"]), bullet_frame=ids[e["bullet_frame"]],
+               fixed_defs=[dict(d, bullet_frame=ids[d["bullet_frame"]]) for d in e["fixed_defs"]])
+    for i in _anim_frame_slots(out["anims"]):
+        out["anims"][i] = ids[out["anims"][i]]
+    return out
 
 
 def sine_table(main_img):
