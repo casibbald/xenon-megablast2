@@ -7,11 +7,12 @@
 /* Build with oscar64's default optimisation: with -O2 or -Os the status panel comes out
  * wrong and the frame timer never returns (seen in Foenijs; not tracked down).
  *
- * oscar64's F256K target ends the program at $A000 by default.  The MicroKernel leaves
- * everything below $C000 to the program (f256lib maps RAM blocks 0-5 there and does its
- * far-memory swapping in slot 7), so the region is declared here up to $C000.  Nothing
- * uses the heap. */
-#pragma region(main, 0x0280, 0xc000, , , {code, data, bss, heap, stack})
+ * Memory: the program has $0280-$9FFF (MMU slots 0-4, RAM blocks 0-4).  Slot 5,
+ * $A000-$BFFF, is a window on the big read-only tables: they are linked into two 8 KB
+ * blocks of high memory (gen_level1.h names the blocks) and plat_tables() maps one or
+ * the other into the slot.  Slot 6 is I/O, slot 7 the kernel (f256lib does its
+ * far-memory pokes through slot 7).  Nothing uses the heap. */
+#pragma region(main, 0x0280, 0xa000, , , {code, data, bss, heap, stack})
 #pragma heapsize(0)
 #pragma stacksize(512)           /* oscar64's default is 4096.  It keeps locals and arguments off this stack
                                   * (nothing here recurses or calls through pointers): 68 bytes were in use
@@ -128,9 +129,18 @@ void plat_show_status(int16_t energy, uint32_t score, uint8_t lives, uint32_t ca
 	}
 }
 
+/* platform.h: which set of tables is in reach.  f256lib has already switched MMU
+ * editing on for the active table (MMU_MEM_CTRL = $B3), so this is one store. */
+void plat_tables(uint8_t set)
+{
+	POKE(MMU_MEM_BANK_0 + X2_TABLES_SLOT, set == X2_TABLES_PATHS ? X2_TABLES_PATHS_BLOCK : X2_TABLES_MAIN_BLOCK);
+}
+
 void plat_init(void)
 {
 	byte i;
+
+	plat_tables(X2_TABLES_MAIN);
 
 	for (i = 0; i < X2_CLUT_COLORS; i++)
 	{
@@ -279,12 +289,12 @@ uint16_t plat_map_tile(uint8_t col, uint16_t row)
 
 const uint8_t *plat_tile_solid(uint16_t tile)
 {
-	return (const uint8_t *)x2_tile_solid + (uint16_t)(uint8_t)x2_tile_mask[tile] * 32;   /* masks stored once each */
+	return x2_tile_solid + (uint16_t)x2_tile_mask[tile] * 32;   /* masks stored once each */
 }
 
 const uint8_t *plat_ship_mask(void)
 {
-	return (const uint8_t *)x2_ship_mask;
+	return x2_ship_mask;
 }
 
 const struct x2_level_data *plat_level_data(uint8_t level)

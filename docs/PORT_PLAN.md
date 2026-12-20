@@ -60,27 +60,71 @@ Sprite slots: ship 0, shots 1-16, enemies 17-40, enemy bullets 41-56, explosions
 one bullet in the whole level finds no free sprite and is not fired).
 The joystick is untested, and it has not run on real hardware.
 
-Memory: no compiler change was needed to get past oscar64's default program region
-($0280-$9FFF). The MicroKernel leaves everything below $C000 to the program, so
-`src/f256k_main.c` declares the region itself (`#pragma region(main, 0x0280, 0xc000,
-...)`) and switches the unused heap off. That gives 47 KB. With the whole of level 1 in,
-under 700 bytes are free: the next piece (the shop) will not fit until something moves
-out - see below. The frame tables only list the sprite frames the game data names, and
-the tile solidity masks are stored once each with a one-byte index per tile (tiles that
-are only ever drawn over the map, the end creature's, share the empty mask). Level 1
-has 320 tiles, so it uses the second tile set. The stack is 512 bytes: oscar64 keeps
-locals and arguments in fixed places when nothing recurses or calls through pointers,
-and 68 bytes were in use after a whole level.
+Memory: the F256K gives a program $0000-$BFFF as six 8 KB MMU slots; $C000-$DFFF is
+I/O and $E000-$FFFF the kernel. The port uses them like this:
 
-One thing does need a step after the compiler: the F256's program loader loses the part
-of a segment that starts below $8000 and runs past it (the machine resets instead of
-starting). `tools/pgz_split.py` cuts such a segment in two; `make f256k` runs it.
+| Slot | Addresses | Holds |
+| --- | --- | --- |
+| 0-4 | $0280-$9FFF | The program: code, the small tables, variables, a 512-byte stack (40 KB; about 8 KB free with the whole of level 1 in) |
+| 5 | $A000-$BFFF | A window on the big read-only tables, one 8 KB block at a time |
+| 7 | $E000-$FFFF | The kernel; f256lib maps other memory here, with interrupts off, for its far pokes |
 
-The program is now at that limit. The next step is to keep the read-only tables in high
-memory (the flight paths are 6.9 KB, the solidity masks 4.9 KB) and map them into a
-slot with the MMU. oscar64's PGZ writer leaves out regions
-that have a bank number, so that would need either a small change there or another
-post-link step.
+The tables come in two sets (`src/platform.h`): the *main* set (sprite frames of the main
+program, tile solidity masks and their index, the ship's mask: 7.8 KB for level 1) and
+the *paths* set (attack waves, flight paths and where each path starts: 8.0 KB of 8.2
+for level 1). The main set is in the window unless the core has asked for the other,
+which it does only while it scans the waves or steps an object along its path
+(`plat_tables()`; on the F256K that is one store to the MMU). The core takes what it
+needs of a wave by value before it switches back, so it never holds a pointer into a set
+that is out of reach. `make test` checks exactly that: it keeps each set in memory of its
+own and makes the one not asked for unreadable, so a wrong read stops the test with a
+memory fault (and both are read-only, so a write would too).
+
+How the blocks get there without a change to the compiler: oscar64 links a table at the
+address it is loaded at, and keeps the low 16 bits for pointers. So each block is given
+a region in high memory whose address ends in $A000 - `$7A000` and `$4A000`, the two such
+blocks the video data leaves free - and its tables come out linked for the window. The
+PGZ loads them there like the tiles and sprites. The generated headers carry the section
+pragmas (`#ifdef X2_BANKED_TABLES`), so the host build and a later Bevy build see plain
+arrays.
+
+A block's contents depend only on the slot it is read through, not on where it is kept.
+A third set, when it is needed (level 4's solidity masks will not fit beside the main
+frames), is another block and another number for `plat_tables()`; there are no more free
+addresses ending in $A000 below 512 KB without moving sprite data, so that will want
+either the sprites moved or a post-link step that moves the block.
+
+The F256's program loader loses the part of a segment that starts below $8000 and runs
+past it (the machine resets instead of starting). The program no longer reaches $8000;
+`tools/pgz_split.py` still cuts such a segment in two if it ever does, and `make f256k`
+runs it.
+
+### Cartridges
+
+The F256K's expansion cartridge is flash at MMU blocks `$80`-`$9F` (256 KB). The kernel
+starts the first block there that begins with a program header (`$F2 $56`, size in 8 KB
+blocks, the slot to map it to, start address, name - `F256_MicroKernel/docs/README.md`),
+ahead of anything in on-board flash. What this port already does that suits a cartridge:
+
+* The table blocks are read-only and are reached through an MMU slot, so on a cartridge
+  they can be read in place: map the cartridge block instead of the RAM block. Only the
+  two block numbers in the generated header change.
+* Nothing the game writes lives in a table: the level map (which the fixed creatures and
+  the end creature change) is separate and in RAM.
+
+What a cartridge build still needs:
+
+* The video data has to be in RAM for the display (assumed: Vicky's tile, map and sprite
+  addresses are RAM addresses; not yet checked against a cartridge), and level 1 alone
+  is 268 KB of it
+  (tiles 82, map 12, level sprites 40, main sprites 134) - more than the cartridge
+  holds. It has to be packed and unpacked into RAM by a loader; the original packs its
+  levels too (LZHUF, `docs/REVERSE_ENGINEERING.md`).
+* The program itself: either a small loader in the first cartridge block that copies
+  the 29 KB program down to RAM and starts it, or the code linked to run from cartridge
+  blocks with its variables in RAM. The first is the smaller step from a PGZ.
+* An image builder that lays out the header block, loader, program, table blocks and
+  packed data, and writes the block numbers the program is built with.
 
 Things in the toolchain that did not work and are avoided:
 
@@ -94,6 +138,10 @@ Things in the toolchain that did not work and are avoided:
 * oscar64 and `(int16_t)((uint32_t)v >> 16)`: the result was treated as never negative
   and compared as unsigned (found because every wall slider still above the screen was
   dropped as "far below it"). `whole()` in `src/game.c` uses a signed shift instead.
+* oscar64 and small arrays in a region above 64 KB: an array of up to 256 bytes that would
+  cross a page is moved to the next page with 16-bit arithmetic, which throws it and
+  everything after it out of the region (and out of the PGZ). The table blocks'
+  sections are declared `packed`, which switches that off.
 * oscar64 `-O2` and `-Os`: the program is 1 to 2.4 KB smaller, but the status panel is
   filled in the wrong places and the frame timer never comes back, so the game stops
   after its first tick (in Foenijs; the cause was not tracked down). The build uses the
@@ -161,8 +209,7 @@ read the same data files and follow the same core as its reference.
    starts again with score, lives, cash and weapons kept, because only one level is in
    the build.
 2. Still to do for level 1: the shop, loading the next level, game-over and
-   continue screens, the star field, sound. Before any of it: move tables out of the
-   47 KB program region.
+   continue screens, the star field, sound.
 3. Run it on the real F256K and fix what the hardware shows.
 4. Levels 2-5 as separate builds or loaded from the SD card.
 5. Bevy front end on the same data.

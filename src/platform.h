@@ -25,6 +25,22 @@ void    plat_hide_sprite(uint8_t slot);
 #define X2_BLOCK_SHOWN  1
 #define X2_BLOCK_FLASH  2     /* the block as a shape in the flash colour */
 
+/* The big read-only tables come in two sets, and a machine short of address space may
+ * keep only one of them in reach at a time (the F256K maps one or the other into the
+ * same 8 KB; a cartridge would do the same from its own memory).  The main set is in
+ * reach unless the core has asked for the other, which it does only while it reads an
+ * attack wave or steps along a flight path, and it uses nothing of the main set until it
+ * has switched back.  Nothing in either set is ever written.
+ *   X2_TABLES_MAIN   x2_main_frames (gen_common.h), what plat_tile_solid() and
+ *                    plat_ship_mask() return
+ *   X2_TABLES_PATHS  x2_level_data.waves, .paths and .path_start */
+#define X2_TABLES_MAIN   0
+#define X2_TABLES_PATHS  1
+void    plat_tables(uint8_t set);
+#ifdef X2_TEST_TABLES             /* host test: reached through a pointer, so the test can fence the set off */
+extern const struct x2_frame *x2_test_main_frames;
+#endif
+
 /* Level data the core reads. */
 uint16_t       plat_map_tile(uint8_t col, uint16_t row);  /* tile id of a map cell, 0 = empty */
 void           plat_set_map_tile(uint8_t col, uint16_t row, uint16_t tile);   /* shown at once */

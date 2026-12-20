@@ -41,7 +41,11 @@ static void follow_path(struct x2_enemy *e);
 const struct x2_frame *game_frame(uint16_t frame)
 {
 	if (frame < X2_MAIN_FRAMES)
+#ifdef X2_TEST_TABLES
+		return &x2_test_main_frames[frame];
+#else
 		return &x2_main_frames[frame];
+#endif
 	return &level_data->frames[frame - X2_MAIN_FRAMES];
 }
 
@@ -489,12 +493,15 @@ static uint8_t free_enemy(void)
 }
 
 /* $3B18: create the objects of one wave.  Each may have several parts. */
+/* Called with the wave and path tables in reach and `w` a copy of the wave's entry;
+ * what it needs of the path is read first, the rest is done with the main tables back
+ * in reach, and it returns as it was called. */
 static void start_wave(const struct x2_wave *w)
 {
 	const struct x2_level_data *lv = level_data;
 	const struct x2_wave_def *def;
 	struct x2_enemy *e;
-	int16_t gap = 0;
+	int16_t gap = 0, first, first_x, first_y;
 	uint16_t start;
 	uint8_t n, slot, head, d, wave;
 
@@ -503,6 +510,10 @@ static void start_wave(const struct x2_wave *w)
 		return;
 	x2_game.waves_started++;
 	start = lv->path_start[w->path - 1];
+	first = lv->paths[start];
+	first_x = lv->paths[start + 1];
+	first_y = lv->paths[start + 2];
+	plat_tables(X2_TABLES_MAIN);
 	wave = (lv->defs[w->type].flags & X2_DEF_CAPSULE) ? 0 : track_wave(w->count);
 	for (n = 0; n < w->count; n++)
 	{
@@ -541,10 +552,10 @@ static void start_wave(const struct x2_wave *w)
 				e->count -= (int16_t)def->score;
 			e->path = start;
 			e->pc = start;
-			if (lv->paths[start] == X2_PATH_START)
+			if (first == X2_PATH_START)
 			{
-				e->x = fixed(lv->paths[start + 1]);
-				e->y = fixed(lv->paths[start + 2]);
+				e->x = fixed(first_x);
+				e->y = fixed(first_y);
 				if (w->spacing >= 100)             /* side by side */
 					e->x += fixed(gap);
 				e->pc = start + 3;
@@ -564,17 +575,24 @@ static void start_wave(const struct x2_wave *w)
 		}
 		gap += w->spacing % 100;
 	}
+	plat_tables(X2_TABLES_PATHS);
 }
 
 /* $3DC2: a wave starts when the scroll first passes its position. */
 static void start_waves(void)
 {
 	const struct x2_wave *w = level_data->waves;
+	struct x2_wave copy;
 	uint16_t i, now = x2_game.scroll_y, mark = x2_game.wave_mark;
 
+	plat_tables(X2_TABLES_PATHS);
 	for (i = level_data->n_waves; i; i--, w++)
 		if (mark > w->scroll && now <= w->scroll)
-			start_wave(w);
+		{
+			copy = *w;
+			start_wave(&copy);
+		}
+	plat_tables(X2_TABLES_MAIN);
 	if (now < mark)
 		x2_game.wave_mark = now;
 }
@@ -590,7 +608,7 @@ static void retire_object(uint8_t head)
 
 /* $9ACA: take up to `speed` steps along the flight path.  A curve segment moves one
  * pixel per step in the current direction while the direction turns. */
-static void follow_path(struct x2_enemy *e)
+static void follow_steps(struct x2_enemy *e)
 {
 	const int16_t *p = level_data->paths;
 	int16_t steps = e->speed, target;
@@ -669,6 +687,15 @@ static void follow_path(struct x2_enemy *e)
 		if (++guard == 0)
 			return;                                /* a script that never moves or waits */
 	}
+}
+
+/* $9ACA: move an object along its flight path.  The path tables are in reach only for
+ * as long as this takes. */
+static void follow_path(struct x2_enemy *e)
+{
+	plat_tables(X2_TABLES_PATHS);
+	follow_steps(e);
+	plat_tables(X2_TABLES_MAIN);
 }
 
 static uint8_t rate_overflows(struct x2_enemy *e, uint8_t rate);

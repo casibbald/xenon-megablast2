@@ -61,7 +61,7 @@ def main():
         own = sorted(f for f in u if f >= len(main_index))
         ids = dict(main_map)
         ids.update({f: len(main_used) + i for i, f in enumerate(own)})
-        export.write_f256_header(os.path.join(a.src, f"gen_level{n}.h"), n, lv, size)
+        export.write_f256_header(os.path.join(a.src, f"gen_level{n}.h"), n, lv, size, out)
         export.write_data_header(os.path.join(a.src, f"gen_data{n}.h"), n,
                                  [lv["frame_index"][f - len(main_index)] for f in own], enemies.renumber_frames(en, ids))
         del lv["frame_index"]

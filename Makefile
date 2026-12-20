@@ -36,5 +36,5 @@ check:
 # Run the portable core on the host against every level's map and check the collision rule.
 test:
 	mkdir -p build
-	$(HOSTCC) -std=c99 -Wall -Wextra -pedantic -O2 -o build/host_test tests/host_test.c src/game.c
+	$(HOSTCC) -std=c99 -Wall -Wextra -pedantic -O2 -D_DEFAULT_SOURCE -DX2_TEST_TABLES -o build/host_test tests/host_test.c src/game.c
 	for n in 1 2 3 4 5; do echo "level $$n"; build/host_test extracted/assets/level$$n extracted/assets/common $$n || exit 1; done

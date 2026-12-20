@@ -2,13 +2,17 @@
  * checks that share no code with the game's collision routines, that
  *   - the ship silhouette never overlaps a solid background pixel,
  *   - no shot is left inside an enemy's box and no enemy's box is left on the ship's,
- *   - enemies, bullets and their flight-path scripts stay inside their tables and pools.
+ *   - enemies, bullets and their flight-path scripts stay inside their tables and pools,
+ *   - the core only reads the set of tables it has asked for (platform.h): each set is
+ *     kept in memory of its own, and the one not asked for is made unreadable, so a
+ *     read from the wrong set stops the test with a memory fault.
  *
  *   make test            (needs ./extracted/assets from tools/export_assets.py)
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 
 #include "../src/game.h"
 #include "../src/platform.h"
@@ -100,9 +104,64 @@ void plat_set_block_tile(uint8_t cell, uint16_t tile)
 		block_tiles[cell] = tile;
 	block_changes++;
 }
-const uint8_t *plat_tile_solid(uint16_t tile) { return solid + (long)tile * 32; }
-const uint8_t *plat_ship_mask(void) { return mask; }
-const struct x2_level_data *plat_level_data(uint8_t level) { return levels[level - 1]; }
+/* ---- the two sets of tables, each in memory of its own; only the one asked for can be
+ * read, and neither can be written ---- */
+#define FENCE_SIZE (1L << 16)
+static struct { unsigned char *base; long used; } fence[2];
+static struct x2_level_data fenced_level;
+static const unsigned char *fenced_solid, *fenced_mask;
+const struct x2_frame *x2_test_main_frames;
+static uint8_t tables_now = X2_TABLES_MAIN;
+static long table_switches;
+
+static const void *fence_put(int set, const void *data, long n)
+{
+	unsigned char *at = fence[set].base + fence[set].used;
+
+	if (fence[set].used + n > FENCE_SIZE)
+		exit(2);
+	memcpy(at, data, (size_t)n);
+	fence[set].used += (n + 15) & ~15L;
+	return at;
+}
+
+static void fence_tables(long solid_len, long mask_len)
+{
+	const struct x2_level_data *lv = levels[level_no - 1];
+	int i;
+
+	for (i = 0; i < 2; i++)
+	{
+		fence[i].base = mmap(NULL, FENCE_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+		if (fence[i].base == MAP_FAILED)
+			exit(2);
+	}
+	fenced_level = *lv;
+	fenced_level.waves = fence_put(X2_TABLES_PATHS, lv->waves, (long)lv->n_waves * (long)sizeof *lv->waves);
+	fenced_level.paths = fence_put(X2_TABLES_PATHS, lv->paths, (long)path_words[level_no - 1] * (long)sizeof *lv->paths);
+	fenced_level.path_start = fence_put(X2_TABLES_PATHS, lv->path_start, (long)lv->n_paths * (long)sizeof *lv->path_start);
+	x2_test_main_frames = fence_put(X2_TABLES_MAIN, x2_main_frames, (long)sizeof x2_main_frames);
+	fenced_solid = fence_put(X2_TABLES_MAIN, solid, solid_len);
+	fenced_mask = fence_put(X2_TABLES_MAIN, mask, mask_len);
+	if (mprotect(fence[X2_TABLES_MAIN].base, FENCE_SIZE, PROT_READ)
+	    || mprotect(fence[X2_TABLES_PATHS].base, FENCE_SIZE, PROT_NONE))
+		exit(2);
+	tables_now = X2_TABLES_MAIN;
+}
+
+void plat_tables(uint8_t set)
+{
+	if (set == tables_now)
+		return;
+	if (mprotect(fence[tables_now].base, FENCE_SIZE, PROT_NONE) || mprotect(fence[set].base, FENCE_SIZE, PROT_READ))
+		exit(2);
+	tables_now = set;
+	table_switches++;
+}
+
+const uint8_t *plat_tile_solid(uint16_t tile) { return fenced_solid + (long)tile * 32; }
+const uint8_t *plat_ship_mask(void) { return fenced_mask; }
+const struct x2_level_data *plat_level_data(uint8_t level) { (void)level; return &fenced_level; }
 
 /* ---- independent check: silhouette bits against the tile pixels themselves ---- */
 static int overlaps_pixels(int x, int y, unsigned scroll_y)
@@ -333,6 +392,8 @@ static const char *check_objects(void)
 		return "a weapon or the speed is beyond its top level";
 	if (check_boss())
 		return check_boss();
+	if (tables_now != X2_TABLES_MAIN)
+		return "the path tables were left in reach after the tick";
 	for (i = 0; i < X2_MAX_LAUNCHERS; i++)
 		if (x2_game.launch_step[i] >= X2_LAUNCH_STEPS || (i >= x2_game.launchers && x2_game.launch_step[i]))
 			return "a side launcher is in a state it cannot have";
@@ -619,6 +680,7 @@ int main(int argc, char *argv[])
 {
 	const char *level = argc > 1 ? argv[1] : "extracted/assets/level1";
 	const char *common = argc > 2 ? argv[2] : "extracted/assets/common";
+	long solid_len, mask_len;
 
 	tiles = load(level, "tiles.bin", &tiles_len);
 	first_map = load(level, "map_f256.bin", &map_len);
@@ -626,10 +688,18 @@ int main(int argc, char *argv[])
 	if (!map)
 		return 2;
 	memcpy(map, first_map, (size_t)map_len);
-	solid = load(level, "solid.bin", NULL);
-	mask = load(common, "ship_mask.bin", NULL);
+	solid = load(level, "solid.bin", &solid_len);
+	mask = load(common, "ship_mask.bin", &mask_len);
 	if (argc > 3)
 		level_no = (uint8_t)atoi(argv[3]);
+	fence_tables(solid_len, mask_len);
+	printf("tables kept apart: waves and paths %ld bytes (one 8 KB block on the F256K), main frames %ld\n",
+	       fence[X2_TABLES_PATHS].used, (long)sizeof x2_main_frames);
+	if (fence[X2_TABLES_PATHS].used > 8192)
+	{
+		printf("FAIL: the waves and paths of this level do not fit one 8 KB block\n");
+		failures++;
+	}
 	run("idle", idle, 5000);
 	run("hold left", hold_left, 5000);
 	run("hold right", hold_right, 5000);
@@ -643,6 +713,9 @@ int main(int argc, char *argv[])
 	fit_launchers = 0;
 	tour();
 	end_creature();
+	printf("            the core changed table set %ld times\n", table_switches);
+	if (!table_switches)
+		failures++;
 	printf(failures ? "FAILED: %ld bad ticks\n" : "OK: no ship/scenery overlap, no shot or enemy contact left standing, pools and tables in range\n", failures);
 	return failures ? 1 : 0;
 }
