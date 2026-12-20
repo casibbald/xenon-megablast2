@@ -1492,7 +1492,7 @@ static void boss_reset(void)
 	uint8_t k;
 
 	b->state = d ? X2_BOSS_ASLEEP : X2_BOSS_GONE;
-	b->reach = b->pulse = b->flash = b->fire_acc = b->head_dir = b->picture = b->angle = 0;
+	b->reach = b->pulse = b->fire_acc = b->head_dir = b->picture = b->angle = 0;
 	b->dir = 0;
 	b->y = X2_BOSS_TOP;
 	b->energy = d ? d->energy : 0;
@@ -1569,7 +1569,6 @@ static void update_boss(void)
 
 	if (b->state == X2_BOSS_GONE)
 		return;
-	b->flash = 0;
 	if (x2_game.scroll_y > d->wake_scroll)
 		return;
 	b->state = X2_BOSS_AWAKE;
@@ -1699,18 +1698,27 @@ static uint8_t hit_boss(int16_t x1, int16_t y1, int16_t x2, int16_t y2, uint8_t 
 	if (damage && x2 >= X2_BOSS_SPOT_X1 && x1 <= X2_BOSS_SPOT_X2 && y2 >= top + X2_BOSS_SPOT_Y1
 	    && y1 <= top + X2_BOSS_SPOT_Y2)
 	{
-		b->flash = 1;
 		x2_game.boss_hits++;
 		b->energy -= damage;
+		/* Not the original's: there the creature is drawn for a tick as a shape in one
+		 * colour ($50876).  Here a hit that counts goes up in an explosion where the
+		 * shot met the weak spot - a big one once two thirds of its energy are gone. */
+		bx = (x1 + x2) >> 1;
+		if (bx < X2_BOSS_SPOT_X1)
+			bx = X2_BOSS_SPOT_X1;
+		if (bx > X2_BOSS_SPOT_X2)
+			bx = X2_BOSS_SPOT_X2;
+		by = y1 > top + X2_BOSS_SPOT_Y1 ? y1 : top + X2_BOSS_SPOT_Y1;
+		if (by > top + X2_BOSS_SPOT_Y2)
+			by = top + X2_BOSS_SPOT_Y2;
+		spawn_blast(bx, by, b->energy * 3 <= (int16_t)d->energy);
 		if (b->energy <= 0)
 			end_boss();
 	}
 	return 2;
 }
 
-/* For the display: is the creature's block on screen (0 = no), and where ($5081A).  For
- * the tick after a hit that counted, the original draws the block as a shape in one
- * colour and leaves the weak spot's frame out ($50876, $2504): X2_BLOCK_FLASH. */
+/* For the display: is the creature's block on screen (0 = no), and where ($5081A). */
 uint8_t game_block(int16_t *x, int16_t *y)
 {
 	const struct x2_boss_def *d = level_data->boss;
@@ -1721,7 +1729,7 @@ uint8_t game_block(int16_t *x, int16_t *y)
 	*y = x2_game.boss.y - (int16_t)x2_game.scroll_y;
 	if (*y <= -(int16_t)(d->rows * 16) || *y >= X2_SCREEN_ROWS)
 		return 0;
-	return x2_game.boss.flash ? X2_BLOCK_FLASH : X2_BLOCK_SHOWN;
+	return 1;
 }
 
 /* Its sprites: 0 = the weak spot, 1..8 = the arm from the creature outwards. */
@@ -1733,7 +1741,7 @@ uint8_t game_boss_sprite(uint8_t n, uint16_t *frame, int16_t *x, int16_t *y)
 
 	if (n == 0)
 	{
-		if (b->flash || !game_block(&bx, &by))     /* drawn with the block ($5083E) */
+		if (!game_block(&bx, &by))                 /* drawn with the block ($5083E) */
 			return 0;
 		*frame = d->spot_frames[(b->pulse >> 6) & 3];
 		*x = X2_BOSS_SPOT_X;

@@ -388,9 +388,11 @@ read the same data files and follow the same core as its reference.
    zapper, side launcher with its missiles - every kind level 1 holds), credit bubbles; the mid-level scroll event; the arena worms before the
    shop (a shot part goes up in a small explosion; the original throws it off as debris);
    the end creature (block, arm, weak spot, its end with bubbles and explosions - seven
-   explosions at a time, not twenty at once) and the end of the level. The level then
-   starts again with score, lives, cash and weapons kept, because only one level is in
-   the build. The front end: title sequence with the logo, credits and high scores,
+   explosions at a time, not twenty at once) and the end of the level. A hit that counts
+   on the end creature goes up in an explosion at its weak spot, a big one once two
+   thirds of its energy are gone: that is the port's own - the original draws the
+   creature for a tick as a shape in one colour, which is how ordinary enemies still
+   show a hit. The front end: title sequence with the logo, credits and high scores,
    select menu, loading and get-ready messages, name entry, continue, game over.
    Loading from the SD card: the program alone is started, and it reads the front
    end, the common sprites and each level as it needs them; a finished level leads to

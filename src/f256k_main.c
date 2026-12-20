@@ -73,14 +73,10 @@ static byte     shown_lives, shown_done;
 /* The end creature's block is a second tile map, in front of the level's, that is moved
  * by its scroll registers.  The block sits at a fixed place in that map with empty cells
  * all round, enough for it to be anywhere from just above the screen to the panel. */
-/* The map holds the block twice, a screen and two cells apart: the second copy names
- * the flash palette, so showing the block as a one-colour shape is one more scroll. */
-#define X2_BLOCK_COPY  22        /* cells from the block to its flash copy */
-#define X2_BLOCK_COLS  (2 * X2_BLOCK_COPY)
+#define X2_BLOCK_COLS  22
 #define X2_BLOCK_ROWS  28
 #define X2_BLOCK_COL   7         /* with no scroll its left edge is at x = 112 */
 #define X2_BLOCK_ROW   8
-#define X2_ENTRY_CLUT  11        /* palette number in a tile map entry: bit 11 upwards */
 
 static byte block_cols, block_shown, sprite_clut;
 
@@ -384,7 +380,6 @@ void plat_set_block_tile(uint8_t cell, uint16_t tile)
 	                                              + cell % block_cols) * 2);
 
 	FAR_POKEW(at, tile);
-	FAR_POKEW(at + X2_BLOCK_COPY * 2, tile ? tile | (X2_FLASH_CLUT << X2_ENTRY_CLUT) : 0);
 }
 
 void plat_place_block(uint8_t shown, int16_t x, int16_t y)
@@ -393,8 +388,6 @@ void plat_place_block(uint8_t shown, int16_t x, int16_t y)
 
 	if (sx < 0 || sy < 0 || sy > X2_BLOCK_ROWS * 16 - 240 || !block_cols)
 		shown = 0;
-	if (shown == X2_BLOCK_FLASH)
-		sx += X2_BLOCK_COPY * 16;
 	if (shown)
 		tileSetScroll(1, (byte)(sx & 15), (uint16_t)sx >> 4, (byte)(sy & 15), (uint16_t)sy >> 4);
 	if ((shown != 0) != block_shown)

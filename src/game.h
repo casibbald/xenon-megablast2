@@ -151,7 +151,6 @@ struct x2_boss
 	uint8_t  reach;           /* $54: how far the arm is out, 0..11 */
 	int8_t   dir;             /* $2E: -1 up, 0 still, 1 down */
 	uint8_t  pulse;           /* $D71: its weak spot beats faster as its energy goes */
-	uint8_t  flash;           /* hit this tick */
 	uint8_t  fire_acc;        /* $5E of the arm's last part */
 	uint8_t  head_dir;        /* which way that part faces */
 	uint8_t  picture;         /* which picture of the animated cells is shown */

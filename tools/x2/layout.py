@@ -59,7 +59,7 @@ PACK_MAGIC = b"X2P1"
 def check():
     """Nothing overlaps and nothing is beyond 512 KB."""
     spans = sorted([
-        (TILES_ADDR, TILES_SIZE, "tiles"), (MAP_ADDR, MAP_SIZE, "map"), (BLOCK_MAP_ADDR, 44 * 28 * 2, "block map"),
+        (TILES_ADDR, TILES_SIZE, "tiles"), (MAP_ADDR, MAP_SIZE, "map"), (BLOCK_MAP_ADDR, 22 * 28 * 2, "block map"),
         (LEVEL_SPRITES_ADDR, LEVEL_SPRITES_SIZE, "level sprites"), (MAIN_SPRITES_ADDR, MAIN_SPRITES_SIZE, "main sprites"),
         (TABLES_MAIN_ADDR, BLOCK, "main tables"), (TABLES_PATHS_ADDR, BLOCK, "paths tables"),
         (TABLES_SOLID_ADDR, BLOCK, "solid tables"), (MAP_COPY_ADDR, MAP_SIZE, "map copy"),

@@ -244,7 +244,7 @@ static int fit_launchers;         /* side launchers a scenario starts with */
 /* The end creature: its state must hang together, and its arm must be a chain whose
  * parts are no further apart than the arm is out. */
 static int boss_low, boss_reach_max, boss_reach_zero_in_fight;
-static long boss_bullets_seen, boss_fight_ticks, boss_flashes;
+static long boss_bullets_seen, boss_fight_ticks, boss_flashes;   /* the last: ticks on which a hit left an explosion at the weak spot */
 
 static const char *check_boss(void)
 {
@@ -625,14 +625,22 @@ static void end_creature(void)
 		why = check_objects();
 		if (!why && boss_fight_ticks <= 400 && x2_game.boss.energy != d->energy)
 			why = "the end creature lost energy with no shot fired";
+		if (!why && x2_game.boss.state != X2_BOSS_GONE && x2_game.boss.energy < energy_was)
 		{
-			int16_t bx, by;                        /* the block flashes for the tick of a hit that counted, and no other */
-			uint8_t shown = game_block(&bx, &by);
+			/* a hit that counted goes up in an explosion at the weak spot, if one is free */
+			int top = x2_game.boss.y - (int)x2_game.scroll_y, at_spot = 0, active = 0;
 
-			if (!why && x2_game.boss.state != X2_BOSS_GONE && shown
-			    && (shown == X2_BLOCK_FLASH) != (x2_game.boss.energy < energy_was))
-				why = "the end creature's flash does not go with its hits";
-			if (shown == X2_BLOCK_FLASH)
+			for (i = 0; i < X2_MAX_BLASTS; i++)
+				if (x2_game.blasts[i].active)
+				{
+					active++;
+					if (x2_game.blasts[i].x >= X2_BOSS_SPOT_X1 && x2_game.blasts[i].x <= X2_BOSS_SPOT_X2
+					    && x2_game.blasts[i].y >= top + X2_BOSS_SPOT_Y1 - 2 && x2_game.blasts[i].y <= top + X2_BOSS_SPOT_Y2 + 2)
+						at_spot++;
+				}
+			if (!at_spot && active < X2_MAX_BLASTS)
+				why = "a hit on the end creature's weak spot left no explosion there";
+			if (at_spot)
 				boss_flashes++;
 		}
 		if (!why && x2_game.boss.state != X2_BOSS_GONE && x2_game.boss.energy < energy_was)
@@ -674,7 +682,7 @@ static void end_creature(void)
 			done = t;
 	}
 	printf("end creature: woke at tick %ld, fight from %ld (%ld ticks), went down to line %d, arm out to %d, its bullets seen %ld times,\n"
-	       "            %u hits counted (it flashed on %ld ticks), destroyed at tick %ld leaving %ld bubbles, level done at tick %ld with cash %lu\n",
+	       "            %u hits counted (an explosion at its weak spot on %ld ticks), destroyed at tick %ld leaving %ld bubbles, level done at tick %ld with cash %lu\n",
 	       woke, fought, boss_fight_ticks, boss_low, boss_reach_max, boss_bullets_seen, x2_game.boss_hits, boss_flashes, died, bubbles, done,
 	       (unsigned long)x2_game.cash);
 	if (woke < 0 || fought < woke || died < fought || done < died || bubbles != 2 * X2_BOSS_BONUS
