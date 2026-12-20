@@ -34,6 +34,9 @@
 #define X2_WEAPON_MAX      2     /* $32 of the standard gun and the rear shot */
 #define X2_NO_WEAPON       0xffu
 #define X2_TRACKED_WAVES   8
+#define X2_SNAKES          5     /* $5004C: worms in the arena at once */
+#define X2_SNAKE_CELLS     16
+#define X2_CELL_TICKS      20    /* $5008E: length of a hole's animation */
 #define X2_GAME_OVER_TICKS 45    /* provisional: the original goes to its continue screen */
 #define X2_SHIP_START_X    160   /* $72CA */
 #define X2_SHIP_START_Y    176   /* $72D0; also where the ship reappears ($7596) */
@@ -95,6 +98,17 @@ struct x2_enemy
 	int16_t  x1, y1, x2, y2;  /* $36..$3C: collision box on screen */
 };
 
+struct x2_snake               /* an arena worm: an unseen leader and the parts that trail it */
+{
+	uint8_t  active;
+	uint8_t  age;             /* ticks since it appeared: part k shows once age > k */
+	uint8_t  wake;            /* the animated cell that opens when its parts go */
+	uint16_t alive;           /* one bit per part */
+	struct x2_enemy lead;     /* only its path state is used */
+	int16_t  x[X2_SNAKE_PARTS], y[X2_SNAKE_PARTS];
+	uint8_t  angle[X2_SNAKE_PARTS];
+};
+
 struct x2_bullet
 {
 	uint8_t  active, dir;     /* direction 0..7, 0 = up, clockwise */
@@ -148,6 +162,8 @@ struct x2_game_state
 	struct x2_enemy  enemies[X2_MAX_ENEMIES];
 	struct x2_bullet bullets[X2_MAX_BULLETS];
 	struct x2_blast  blasts[X2_MAX_BLASTS];
+	struct x2_snake  snakes[X2_SNAKES];
+	uint8_t  cell_ticks[X2_SNAKE_CELLS];   /* $D3C: animation counters of the holes */
 	/* counters for testing; kept across restarts */
 	uint16_t deaths;          /* lives lost */
 	uint16_t game_overs;      /* times the last life was lost (provisional: the level starts again) */
@@ -171,6 +187,7 @@ int16_t  game_enemy_x(uint8_t slot);
 int16_t  game_enemy_y(uint8_t slot);
 int16_t  game_bullet_x(uint8_t slot);
 int16_t  game_bullet_y(uint8_t slot);
+uint8_t  game_snake_part(uint8_t n, uint8_t k, uint16_t *frame, int16_t *x, int16_t *y);
 void     game_ship_box(int16_t *box);                     /* x1, y1, x2, y2 on screen */
 
 #endif

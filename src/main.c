@@ -14,7 +14,10 @@
  * in a flash colour instead). */
 static void draw_objects(void)
 {
-	uint8_t i;
+	static uint8_t spare_slot[X2_MAX_ENEMIES];
+	uint8_t i, n, k, pass, spare, used;
+	uint16_t frame;
+	int16_t x, y;
 
 	if (game_ship_visible())
 		plat_show_sprite(X2_SHIP_SLOT, game_ship_frame(), x2_game.ship_x, x2_game.ship_y);
@@ -25,11 +28,28 @@ static void draw_objects(void)
 			plat_show_sprite(X2_SHOT_SLOT + i, x2_game.shots[i].frame, x2_game.shots[i].x, x2_game.shots[i].y);
 		else
 			plat_hide_sprite(X2_SHOT_SLOT + i);
+	spare = 0;
 	for (i = 0; i < X2_MAX_ENEMIES; i++)
-		if (x2_game.enemies[i].active && !x2_game.enemies[i].flash && !(x2_game.enemies[i].flags & X2_DEF_TILES))
-			plat_show_sprite(X2_ENEMY_SLOT + i, x2_game.enemies[i].anim.frame, game_enemy_x(i), game_enemy_y(i));
+		if (x2_game.enemies[i].active && !(x2_game.enemies[i].flags & X2_DEF_TILES))
+		{
+			if (x2_game.enemies[i].flash)
+				plat_hide_sprite(X2_ENEMY_SLOT + i);
+			else
+				plat_show_sprite(X2_ENEMY_SLOT + i, x2_game.enemies[i].anim.frame, game_enemy_x(i), game_enemy_y(i));
+		}
 		else
-			plat_hide_sprite(X2_ENEMY_SLOT + i);
+			spare_slot[spare++] = X2_ENEMY_SLOT + i;
+	/* The arena worms borrow the enemy sprites that are not in use.  Their parts sit
+	 * four pixels apart, so the first part and every second one after it make a whole
+	 * worm; the parts in between are shown only if sprites are left over. */
+	used = 0;
+	for (pass = 0; pass < 3 && used < spare; pass++)
+		for (n = 0; n < X2_SNAKES && used < spare; n++)
+			for (k = pass == 0 ? 0 : pass; k < X2_SNAKE_PARTS && used < spare; k += pass == 0 ? X2_SNAKE_PARTS : 2)
+				if (game_snake_part(n, k, &frame, &x, &y))
+					plat_show_sprite(spare_slot[used++], frame, x, y);
+	while (used < spare)
+		plat_hide_sprite(spare_slot[used++]);
 	for (i = 0; i < X2_MAX_BULLETS; i++)
 		if (x2_game.bullets[i].active)
 			plat_show_sprite(X2_BULLET_SLOT + i, x2_game.bullets[i].frame, game_bullet_x(i), game_bullet_y(i));

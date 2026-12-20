@@ -178,6 +178,50 @@ def paths(level_img):
     return words, [(s - lo) // 2 for s in starts]
 
 
+def script_words(level_img, addr):
+    """One flight-path script that lives outside the path block (straight-line scripts
+    only: curves, waits and the end)."""
+    out, p = [], addr - LEVEL
+    while True:
+        cmd = struct.unpack_from(">h", level_img, p)[0]
+        size = {0: 1, 2: 5, 4: 2, 10: 3}.get(cmd)
+        if size is None:
+            raise ValueError(f"script at ${addr:x}: command {cmd} is not handled outside the path block")
+        out += struct.unpack_from(f">{size}h", level_img, p)
+        p += size * 2
+        if cmd == 0:
+            return out
+
+
+def snake_cell_words(level_img, n):
+    spec = fixed_spec(level_img, n)
+    if not spec or "snake" not in spec:
+        return set()
+    sn = spec["snake"]
+    return {w for i in range(sn["count"]) for w in struct.unpack_from(">4H", level_img, sn["cells"] + 10 * i + 2 - LEVEL)}
+
+
+def convert_snakes(conv, level_img, n, tile_ids, path_words):
+    """The arena's worms as plain data; their path scripts are appended to `path_words`."""
+    spec = fixed_spec(level_img, n)
+    if not spec or "snake" not in spec:
+        return None
+    sn = spec["snake"]
+    u16 = lambda addr: struct.unpack_from(">H", level_img, addr - LEVEL)[0]
+    holes, cells = [], []
+    for i in range(sn["count"]):
+        x, y, cell, wake, script = struct.unpack_from(">4HI", level_img, sn["holes"] + 12 * i - LEVEL)
+        holes.append(dict(x=x, y=y, cell=cell, wake=wake, path=len(path_words)))
+        path_words += script_words(level_img, script)
+        offset, *words = struct.unpack_from(">5H", level_img, sn["cells"] + 10 * i - LEVEL)
+        cells.append(dict(col=offset % 40 // 2, row=offset // 40, tiles=[tile_ids.get(w, 0) for w in words]))
+    parts = u16(sn["parts"]) + 1
+    scores = [u16(sn["parts"] + 2 + 12 * i + 10) for i in range(parts)]
+    frames = lambda addr: [conv.frame(v) for v in struct.unpack_from(">8I", level_img, addr - LEVEL)]
+    return dict(holes=holes, cells=cells, parts=parts, score_head=scores[0], score_body=scores[1], speed=u16(sn["speed"]),
+                slots=sn["slots"], head_frames=frames(sn["head_frames"]), body_frames=frames(sn["body_frames"]))
+
+
 def energies(level_img):
     """Hit points of small and big enemies: the level's init code multiplies the game's
     round counter ($E18, 1 in the first round) by two constants into $424 and $426."""
@@ -200,6 +244,13 @@ LEVEL1_FIXED = dict(
     # per-tick hook $4FA06: where its constants sit (ship passes `midway_y` in the level ->
     # shop, scroll continues from `midway_scroll`; inside the arena the back limit is opened up)
     midway_y=0x4FA18, midway_scroll=0x4FA26, arena_top=0x4FA3C, arena_bottom=0x4FA44,
+    # the worms of that arena ($5002C, $50050): 16 holes of 12 bytes (x, y in the level, its
+    # map cell, the cell that opens when the worm goes, path script), 16 animated map
+    # cells of 10 bytes (offset into the map, four tile words), the part list (count - 1,
+    # then per part: type, hit routine, frame, score), eight frames by direction for the
+    # first part and for the others, the word holding its speed
+    snake=dict(holes=0x4FF6C, cells=0x4FAA2, parts=0x4FEE6, head_frames=0x50374, body_frames=0x50394,
+               speed=0x4F062, count=16, slots=5),
     types={
         # creatures drawn as 2 x 2 map tiles that animate, shoot sideways and can be destroyed
         1: dict(kind=K_TILES, box=(0x0A, 4, 0x12, 0x18), frames=4, shift=2, rows=2, fire_at=0, rate=0x4F04F,
@@ -259,7 +310,7 @@ def fixed_tile_words(level_img, n):
             for side in _tile_words(level_img, t):
                 for part in side.values():
                     words.update(part)
-    return words
+    return words | snake_cell_words(level_img, n)
 
 
 def convert_fixed(conv, level_img, n, tile_ids):
@@ -333,9 +384,10 @@ def convert(main_img, level_img, frame_ids, n=0, tile_ids=None):
     words, starts = paths(level_img)
     small, big = energies(level_img)
     fixed = convert_fixed(conv, level_img, n, tile_ids or {})
+    snake = convert_snakes(conv, level_img, n, tile_ids or {}, words)
     pickups = [conv.anim(struct.unpack_from(">I", main_img, PICKUP_TABLE + 6 * i + 2 - MAIN)[0]) for i in range(PICKUPS)]
     cash_end, cash_mid = struct.unpack_from(">2H", level_img, 0x3C)   # least cash on entering the shop ($7D08, $7D30)
-    return dict(ship_explosion=conv.anim(SHIP_EXPLOSION), cash_end=cash_end, cash_mid=cash_mid, pickups=pickups, bubble_small=conv.anim(BUBBLE_SMALL),
+    return dict(ship_explosion=conv.anim(SHIP_EXPLOSION), snake=snake, cash_end=cash_end, cash_mid=cash_mid, pickups=pickups, bubble_small=conv.anim(BUBBLE_SMALL),
                 bubble_big=conv.anim(BUBBLE_BIG), **fixed, waves=[w for w in waves if w["type"] < types], defs=defs, types=types, anims=conv.anims,
                 paths=words, path_start=starts, energy_small=small, energy_big=big,
                 explosion_small=conv.anim(EXPLOSION_SMALL), explosion_big=conv.anim(EXPLOSION_BIG),
@@ -353,6 +405,8 @@ def frames_used(e):
     out = {e["anims"][i] for i in _anim_frame_slots(e["anims"])}
     out.add(e["bullet_frame"])
     out.update(d["bullet_frame"] for d in e["fixed_defs"])
+    if e.get("snake"):
+        out.update(e["snake"]["head_frames"] + e["snake"]["body_frames"])
     return out
 
 
@@ -362,6 +416,9 @@ def renumber_frames(e, ids):
                fixed_defs=[dict(d, bullet_frame=ids[d["bullet_frame"]]) for d in e["fixed_defs"]])
     for i in _anim_frame_slots(out["anims"]):
         out["anims"][i] = ids[out["anims"][i]]
+    if e.get("snake"):
+        out["snake"] = dict(e["snake"], head_frames=[ids[f] for f in e["snake"]["head_frames"]],
+                            body_frames=[ids[f] for f in e["snake"]["body_frames"]])
     return out
 
 

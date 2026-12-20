@@ -118,6 +118,36 @@ struct x2_fixed_def
 	uint16_t a[2], b[2], c[2];
 };
 
+/* The worms of level 1's arena: they come out of holes in the walls, a few at a time. */
+struct x2_hole
+{
+	uint16_t x, y;           /* where the worm appears, in the level */
+	uint8_t  cell;           /* animated cell that opens when it appears */
+	uint8_t  wake;           /* animated cell that opens when it goes */
+	uint16_t path;           /* its flight-path script, a position in the level's paths */
+};
+
+struct x2_cell               /* one map cell that plays a four-tile animation */
+{
+	uint8_t  col;
+	uint16_t row;
+	uint16_t tiles[4];
+};
+
+#define X2_SNAKE_PARTS  11   /* most parts a worm can have */
+
+struct x2_snake_def
+{
+	const struct x2_hole *holes;
+	const struct x2_cell *cells;
+	uint8_t  n_holes;        /* and cells */
+	uint8_t  slots;          /* worms alive at once */
+	uint8_t  parts;
+	uint8_t  speed;          /* path steps per tick */
+	uint16_t score_head, score_body;
+	uint16_t head_frames[8], body_frames[8];   /* by direction of travel */
+};
+
 struct x2_level_data
 {
 	const struct x2_frame *frames;   uint16_t n_frames;      /* frame ids continue after the main program's */
@@ -139,6 +169,7 @@ struct x2_level_data
 	 * arena_top and arena_bottom the ship may fly back as far as arena_bottom. */
 	uint16_t midway_y, midway_scroll, arena_top, arena_bottom;
 	uint16_t cash_mid, cash_end;                             /* least cash on entering the shop */
+	const struct x2_snake_def *snake;                        /* the arena's worms, 0 = none */
 };
 
 /* What a capsule can hold (the speed word of its wave entry; effects at $5040). */

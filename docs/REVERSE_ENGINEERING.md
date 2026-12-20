@@ -307,14 +307,44 @@ sheets are in memory order and mostly unnamed.
 
 * Hook `$24` of level 1 (`$4FA06`) runs every tick. While the scroll is between `$A40`
   and `$D10` the back limit is kept at `$D10` at least, so the ship can fly back through
-  that whole stretch - an arena. In it the level opens sixteen map cells (table `$4FAA2`)
-  and releases objects of its own (`$50050`, `$503B4`); not decoded yet.
+  that whole stretch - an arena, guarded by worms (below).
 * When the ship passes `$A80` in the level, the hook sets `$A6C` and moves the scroll to
   `$9C0`. `$A6C` makes the main loop (`$7CF8`) open the shop (`$10520`) after topping
   the credits up to a least amount (header `$3E` mid-level, `$3C` at the end of the
   level). The shop is not decoded.
 * After the last life (`$7C7C`) the original shows its game-over and continue screens
   (three continues, `$CF0`); not decoded.
+
+### Level 1's arena worms (the first-half guardian)
+
+* An emitter (`$5002C`) runs while the scroll is in the arena. It keeps five slots
+  (`$D9C..$DA0`) and, when one is free, starts a worm (`$50050`) from one of sixteen
+  holes in the scenery, picked at random. The hole table (`$4FF6C`) gives each hole a
+  place, the map cell it sits in, the cell to wake when the worm has gone, and a flight
+  path of its own, written in the same commands as the wave paths.
+* The sixteen cells (table `$4FAA2`: map offset and four tile words) are animated holes:
+  a counter per cell (`$D3C`) steps the cell through its pictures every 20 ticks.
+* A worm is an unseen leader (type `$10C`, update `$503B4`) and eleven parts from the
+  list at `$4FEE6`: a head (type `$114`, 250 points, hit `$4FE46`) and ten body parts
+  (type `$110`, 50 points, hit `$4FE2E`), each with one hit point. The leader follows
+  the hole's path at the speed in level word `$62` (4) and moves with the scroll. Every
+  tick each part (`$502C2`) takes the place and heading that the one ahead of it had
+  the tick before, so the body trails the head along the same line; pictures come from
+  two eight-direction tables (`$50374` head, `$50394` body).
+* A part with nothing left ahead of it retires, one per tick, so a worm whose leader has
+  finished its path runs into the end and is gone; the last one wakes the hole's cell.
+  A part that is shot turns into flying debris (`$5025A`), and the parts behind it close
+  up. Touching a part costs the ship energy like any enemy.
+* Objects of types `$B8`/`$BC` bracket each worm in the list; they are bookkeeping only.
+
+### End of level 1 (found, not ported)
+
+* The end creature is made when the level starts (`$508A8`): type `$50`, update `$505AA`,
+  draw `$5081A`, hit `$503DA`, fixed at level line `$10`, energy from level word `$58`
+  (30), flag `$DA1`. Its parts update at `$50478`. Types `$50`/`$54` are not hurt by
+  ramming or by the zapper.
+* When it dies, `$E7E` releases bonus items (`$CA4` of them), `$E84` the explosions, and
+  `$A07` marks the level complete.
 
 ### Fixed creatures and restart points
 

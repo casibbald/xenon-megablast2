@@ -131,6 +131,7 @@ static void frame_box(unsigned frame, int x, int y, int *box)
 }
 
 static int max_enemies, max_bullets, max_blasts;
+static long parts_seen;
 
 static const char *check_objects(void)
 {
@@ -188,6 +189,31 @@ static const char *check_objects(void)
 	}
 	if (n > max_enemies)
 		max_enemies = n;
+	for (i = 0; lv->snake && i < X2_SNAKES; i++)   /* worm parts: boxes rebuilt from the frame tables */
+	{
+		const struct x2_snake *sn = &x2_game.snakes[i];
+		int k;
+
+		if (!sn->active)
+			continue;
+		if (sn->lead.active && sn->lead.pc >= path_words[level_no - 1])
+			return "a worm's path is out of range";
+		for (k = 0; k < lv->snake->parts; k++)
+		{
+			if (!(sn->alive & (1u << k)))
+				continue;
+			parts_seen++;
+			if (sn->x[k] < -3000 || sn->x[k] > 3000 || sn->y[k] < -3000 || sn->y[k] > 3000)
+				return "a worm part flew far away";
+			frame_box(k == 0 ? lv->snake->head_frames[0] : lv->snake->body_frames[0], sn->x[k], sn->y[k], box);
+			if (!x2_game.dying && box[2] >= ship[0] && box[0] <= ship[2] && box[3] >= ship[1] && box[1] <= ship[3])
+				return "a worm part is left touching the ship";
+			for (j = 0; j < X2_MAX_SHOTS; j++)
+				if (x2_game.shots[j].active && x2_game.shots[j].x >= box[0] && x2_game.shots[j].x <= box[2]
+				    && x2_game.shots[j].y >= box[1] && x2_game.shots[j].y <= box[3])
+					return "a shot is left inside a worm part";
+		}
+	}
 	for (i = n = 0; i < X2_MAX_BULLETS; i++)
 		if (x2_game.bullets[i].active)
 		{
@@ -231,6 +257,7 @@ static void run(const char *name, uint8_t (*input)(long tick), long ticks)
 	x2_game.deaths = x2_game.game_overs = x2_game.waves_started = x2_game.spawned = x2_game.killed = 0;
 	x2_game.escaped = x2_game.dropped = x2_game.bullets_lost = x2_game.collected = 0;
 	max_enemies = max_bullets = max_blasts = 0;
+	parts_seen = 0;
 	game_start_level(level_no);
 	if (overlaps_pixels(x2_game.ship_x, x2_game.ship_y, x2_game.scroll_y))
 	{
@@ -301,6 +328,7 @@ static void tour(void)
 	x2_game.deaths = x2_game.game_overs = x2_game.waves_started = x2_game.spawned = x2_game.killed = 0;
 	x2_game.escaped = x2_game.dropped = x2_game.bullets_lost = x2_game.collected = 0;
 	max_enemies = max_bullets = max_blasts = 0;
+	parts_seen = 0;
 	game_start_level(level_no);
 	last = x2_game.scroll_y;
 	for (t = 0; t < 60000 && x2_game.scroll_y > 16; t++)
@@ -347,8 +375,8 @@ static void tour(void)
 	       x2_game.scroll_y, moved, x2_game.waves_started, levels[level_no - 1]->n_waves, x2_game.crushed);
 	printf("            objects %u (shot or rammed %u, flew off %u); most at once: %d enemies, %d bullets, %d explosions; bullets not fired for want of a sprite: %u\n",
 	       x2_game.spawned, x2_game.killed, x2_game.escaped, max_enemies, max_bullets, max_blasts, x2_game.bullets_lost);
-	printf("            collected %u things; at the end: cash %lu, gun level %u, rear shot %s, speed-ups %u, score %lu\n",
-	       x2_game.collected, (unsigned long)x2_game.cash, x2_game.gun_level,
+	printf("            worm parts checked %ld; collected %u things; at the end: cash %lu, gun level %u, rear shot %s, speed-ups %u, score %lu\n",
+	       parts_seen, x2_game.collected, (unsigned long)x2_game.cash, x2_game.gun_level,
 	       x2_game.rear_level == X2_NO_WEAPON ? "no" : "yes", x2_game.speedup, (unsigned long)x2_game.score);
 }
 

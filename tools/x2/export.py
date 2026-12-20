@@ -290,6 +290,16 @@ def write_data_header(path, n, level_index, enemies):
             d["bullet_speed"], d["energy"], d["bullet_frame"], d["score"], *d["cell_dx"], *d["a"], *d["b"], *d["c"]))
     lines += ["};"] + _array("uint16_t", p + "fixed_tiles", e["fixed_tiles"] or [0])
     lines += _array("uint16_t", p + "pickups", e["pickups"], 19)
+    sn = e.get("snake")
+    if sn:
+        lines += [f"static const struct x2_hole {p}holes[] = {{"]
+        lines += ["\t{%d, %d, %d, %d, %d}," % (h["x"], h["y"], h["cell"], h["wake"], h["path"]) for h in sn["holes"]] + ["};"]
+        lines += [f"static const struct x2_cell {p}cells[] = {{"]
+        lines += ["\t{%d, %d, {%d, %d, %d, %d}}," % (c["col"], c["row"], *c["tiles"]) for c in sn["cells"]] + ["};"]
+        lines += [f"static const struct x2_snake_def {p}snake = {{",
+                  f"\t{p}holes, {p}cells, {len(sn['holes'])}, {sn['slots']}, {sn['parts']}, {sn['speed']}, "
+                  f"{sn['score_head']}, {sn['score_body']},",
+                  "\t{" + ", ".join(map(str, sn["head_frames"])) + "}, {" + ", ".join(map(str, sn["body_frames"])) + "},", "};"]
     lines += ["", f"static const struct x2_level_data x2_level{n}_data = {{",
               f"\t{p}frames, {len(level_index)},", f"\t{p}waves, {len(e['waves'])},",
               f"\t{p}defs, {e['types']},", f"\t{p}anims,", f"\t{p}paths, {p}path_start, {len(e['path_start'])},",
@@ -298,6 +308,7 @@ def write_data_header(path, n, level_index, enemies):
               f"\t{p}fixed, {len(e['fixed'])}, {p}fixed_defs, {len(e['fixed_defs'])}, {p}fixed_tiles,",
               f"\t{e['ship_explosion']}, {p}pickups, {e['bubble_small']}, {e['bubble_big']},",
               f"\t{e['midway_y']}, {e['midway_scroll']}, {e['arena_top']}, {e['arena_bottom']}, {e['cash_mid']}, {e['cash_end']},",
+              f"\t{'&' + p + 'snake' if sn else '0'},",
               "};", "", "#endif"]
     with open(path, "w") as fh:
         fh.write("\n".join(lines) + "\n")

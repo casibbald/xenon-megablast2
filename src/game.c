@@ -32,6 +32,9 @@ static void anim_start(struct x2_anim *a, uint16_t entry);
 static uint8_t track_wave(uint8_t count);
 static void untrack_wave(uint8_t id);
 static void level_events(void);
+static uint8_t hit_snakes(int16_t x1, int16_t y1, int16_t x2, int16_t y2, uint8_t one);
+static void spawn_blast(int16_t x, int16_t y, uint8_t big);
+static void follow_path(struct x2_enemy *e);
 
 const struct x2_frame *game_frame(uint16_t frame)
 {
@@ -124,6 +127,8 @@ static void clear_objects(void)
 		x2_game.blasts[i].active = 0;
 	for (i = 0; i < X2_MAX_SHOTS; i++)
 		x2_game.shots[i].active = 0;
+	for (i = 0; i < X2_SNAKES; i++)
+		x2_game.snakes[i].active = 0;
 }
 
 /* Put the ship at (x, 176) with the level scrolled to `scroll`, nothing else around. */
@@ -638,6 +643,7 @@ static void follow_path(struct x2_enemy *e)
 			break;
 		default:                                   /* end of the path: it leaves, and its wave earns nothing */
 			x2_game.escaped++;
+			e->active = 0;
 			untrack_wave(e->wave);
 			retire_object(e->head);
 			return;
@@ -818,6 +824,7 @@ static void collect(uint8_t what)
 		for (i = 0; i < X2_MAX_ENEMIES; i++)
 			if (x2_game.enemies[i].active && !(x2_game.enemies[i].flags & (X2_DEF_PICKUP | X2_DEF_PASSIVE)))
 				hit_enemy(i, X2_RAM_DAMAGE);
+		hit_snakes(-32000, -32000, 32000, 32000, 0);
 		break;
 	default:
 		break;
@@ -1196,6 +1203,189 @@ static void hit_enemy(uint8_t slot, uint8_t damage)
 		spawn_pickup(bx, by, bubble, (uint8_t)(next_random() & 7));
 }
 
+/* ---------------------------------------------------------------- arena worms
+ * Level 1, first half ($5002C-$503D8): while the scroll is inside the arena, worms come
+ * out of holes in the walls, a few at a time.  A worm is an invisible leader that
+ * follows a flight-path script and a chain of parts; every tick each part takes the
+ * place the one ahead of it had the tick before.  Parts can be shot one by one and the
+ * chain closes up; when the leader reaches the end of its script the parts vanish one
+ * per tick behind it, and a new worm starts from another hole.  A hole is one map cell
+ * that plays a short animation when a worm comes or goes. */
+
+static void wake_cell(uint8_t cell)
+{
+	if (x2_game.cell_ticks[cell] == 0)
+		x2_game.cell_ticks[cell] = X2_CELL_TICKS;
+}
+
+static void start_snake(struct x2_snake *s)
+{
+	const struct x2_snake_def *d = level_data->snake;
+	const struct x2_hole *h = &d->holes[next_random() % d->n_holes];   /* the original picks with a seed per slot */
+	uint8_t k;
+
+	s->active = 1;
+	s->age = 0;
+	s->wake = h->wake;
+	s->alive = (uint16_t)((1u << d->parts) - 1);
+	s->lead.active = 1;
+	s->lead.flags = 0;
+	s->lead.head = X2_NO_SLOT;
+	s->lead.wave = 0;
+	s->lead.speed = d->speed;
+	s->lead.x = fixed((int16_t)h->x);
+	s->lead.y = fixed((int16_t)h->y - (int16_t)x2_game.scroll_y);
+	s->lead.angle = 0;
+	s->lead.turn = 0;
+	s->lead.turn_rate = 0;
+	s->lead.count = 0;
+	s->lead.path = s->lead.pc = h->path;
+	for (k = 0; k < d->parts; k++)
+	{
+		s->x[k] = whole(s->lead.x);
+		s->y[k] = whole(s->lead.y);
+		s->angle[k] = 0;
+	}
+	wake_cell(h->cell);
+}
+
+static void update_snakes(void)
+{
+	const struct x2_level_data *lv = level_data;
+	const struct x2_snake_def *d = lv->snake;
+	struct x2_snake *s;
+	uint8_t i, in_arena, lost;
+	int8_t k, a;
+
+	if (!d)
+		return;
+	in_arena = x2_game.scroll_y >= lv->arena_top && x2_game.scroll_y <= lv->arena_bottom;
+	for (i = 0; i < d->n_holes; i++)               /* $4FA5C */
+		if (x2_game.cell_ticks[i])
+		{
+			x2_game.cell_ticks[i]--;
+			if (in_arena)
+				plat_set_map_tile(d->cells[i].col, d->cells[i].row, d->cells[i].tiles[x2_game.cell_ticks[i] & 3]);
+		}
+	for (i = 0; i < d->slots; i++)
+	{
+		s = &x2_game.snakes[i];
+		if (!s->active)
+		{
+			if (in_arena)
+				start_snake(s);
+			continue;
+		}
+		lost = 0;
+		for (k = (int8_t)d->parts - 1; k >= 0; k--)        /* tail first: each copies the old place ahead */
+		{
+			if (!(s->alive & (1u << k)))
+				continue;
+			for (a = k - 1; a >= 0 && !(s->alive & (1u << a)); a--)
+				;
+			if (a >= 0)
+			{
+				s->x[k] = s->x[a];
+				s->y[k] = s->y[a] + x2_game.scroll_delta;
+				s->angle[k] = s->angle[a];
+			}
+			else if (s->lead.active)
+			{
+				s->x[k] = whole(s->lead.x);
+				s->y[k] = whole(s->lead.y) + x2_game.scroll_delta;
+				s->angle[k] = (uint8_t)(s->lead.angle >> 16);
+			}
+			else if (!lost)                            /* nothing ahead any more: it goes ($502D8) */
+			{
+				lost = 1;
+				s->alive &= ~(1u << k);
+				wake_cell(s->wake);
+			}
+		}
+		if (s->lead.active)
+		{
+			s->lead.y += fixed(x2_game.scroll_delta);      /* the worm belongs to the level */
+			follow_path(&s->lead);
+		}
+		if (s->age < 255)
+			s->age++;
+		if (!s->alive && !s->lead.active)
+			s->active = 0;
+	}
+}
+
+/* Frame and place of part k of worm n; 0 if it is not to be seen. */
+uint8_t game_snake_part(uint8_t n, uint8_t k, uint16_t *frame, int16_t *x, int16_t *y)
+{
+	const struct x2_snake_def *d = level_data->snake;
+	const struct x2_snake *s = &x2_game.snakes[n];
+	uint8_t dir;
+
+	if (!d || !s->active || k >= d->parts || !(s->alive & (1u << k)) || s->age <= k)
+		return 0;
+	dir = (uint8_t)((uint8_t)(s->angle[k] + 16) >> 5);
+	*frame = k == 0 ? d->head_frames[dir] : d->body_frames[dir];
+	*x = s->x[k];
+	*y = s->y[k];
+	return 1;
+}
+
+/* A part destroyed ($4FE2E): score and a small explosion.  (The original sends the part
+ * flying off as debris instead.) */
+static void kill_snake_part(struct x2_snake *s, uint8_t k)
+{
+	const struct x2_snake_def *d = level_data->snake;
+
+	s->alive &= ~(1u << k);
+	x2_game.score += k == 0 ? d->score_head : d->score_body;
+	x2_game.killed++;
+	spawn_blast(s->x[k], s->y[k], 0);
+}
+
+/* Box of part k on screen, from its frame. */
+static void snake_box(const struct x2_snake *s, uint8_t k, int16_t *box)
+{
+	const struct x2_snake_def *d = level_data->snake;
+	const struct x2_frame *f = game_frame(k == 0 ? d->head_frames[0] : d->body_frames[0]);
+
+	box[0] = s->x[k] + f->box_x - f->hot_x;
+	box[1] = s->y[k] + f->box_y - f->hot_y;
+	box[2] = box[0] + f->box_w - 1;
+	box[3] = box[1] + f->box_h - 1;
+}
+
+/* Destroy every part whose box meets the box (x1, y1, x2, y2); returns how many.  With
+ * `one` set, stop at the first (a shot is used up by what it hits). */
+static uint8_t hit_snakes(int16_t x1, int16_t y1, int16_t x2, int16_t y2, uint8_t one)
+{
+	const struct x2_snake_def *d = level_data->snake;
+	struct x2_snake *s;
+	int16_t box[4];
+	uint8_t i, k, n = 0;
+
+	if (!d)
+		return 0;
+	for (i = 0; i < d->slots; i++)
+	{
+		s = &x2_game.snakes[i];
+		if (!s->active || !s->alive)
+			continue;
+		for (k = 0; k < d->parts; k++)
+		{
+			if (!(s->alive & (1u << k)))
+				continue;
+			snake_box(s, k, box);
+			if (box[2] < x1 || box[0] > x2 || box[3] < y1 || box[1] > y2)
+				continue;
+			kill_snake_part(s, k);
+			n++;
+			if (one)
+				return n;
+		}
+	}
+	return n;
+}
+
 /* $65A4 */
 static void hurt_ship(uint8_t damage)
 {
@@ -1226,6 +1416,8 @@ static uint8_t touch_enemies(void)
 			wrecked = 1;
 		hit_enemy(i, X2_RAM_DAMAGE);
 	}
+	for (i = hit_snakes(box[0], box[1], box[2], box[3], 0); i; i--)
+		hurt_ship(X2_TOUCH_DAMAGE);
 	return wrecked;
 }
 
@@ -1328,6 +1520,8 @@ static void move_shots(void)
 				break;
 			}
 		}
+		if (x2_game.shots[i].active && hit_snakes(x, y, x, y, 1))
+			x2_game.shots[i].active = 0;
 	}
 }
 
@@ -1376,6 +1570,7 @@ void game_tick(uint8_t pad)
 	if (x2_game.dying)                         /* the world carries on while the ship explodes */
 	{
 		update_enemies();
+		update_snakes();
 		update_bullets();
 		update_blasts();
 		if (x2_game.ship_anim.ticks == 0)          /* its last frame has been shown */
@@ -1389,6 +1584,7 @@ void game_tick(uint8_t pad)
 	start_waves();
 	start_fixeds();
 	update_enemies();
+	update_snakes();
 	move_shots();
 	update_bullets();
 	update_blasts();
