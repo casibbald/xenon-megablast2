@@ -113,6 +113,7 @@ needs an SD card image inserted from the Card Library first).
 | Up to 352 tiles in a level | Two tile sets (256 tiles each) selected per map entry |
 | Masked tiles over the star field | Transparent pixels in the tile layer; stars on a layer behind |
 | Blocks of tiles drawn anywhere over the scenery (level 1's end creature, 96 x 112) | A second, small tile map on the layer in front, placed with its scroll registers |
+| What was hit drawn for one tick as a shape in colour 7 | A second palette in which every entry is that colour: a sprite names it in its control byte; the block has a second copy in its tile map whose entries name it |
 | Software sprites, 5 words per 16 px | 64 hardware sprites, 8-32 pixels square |
 | Logic every 3rd VBL at 50 Hz (16.7 fps) | Every 4th frame at 70 Hz (17.5 fps) |
 | YM2149 | Two SN76489 PSGs (SID sockets optional) - tune needs re-arranging |

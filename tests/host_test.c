@@ -75,6 +75,7 @@ void    plat_wait_frames(uint8_t frames) { (void)frames; }
 uint8_t plat_read_pad(void) { return 0; }
 void    plat_set_scroll(uint16_t y) { (void)y; }
 void    plat_show_sprite(uint8_t s, uint16_t f, int16_t x, int16_t y) { (void)s; (void)f; (void)x; (void)y; }
+void    plat_flash_sprite(uint8_t s, uint16_t f, int16_t x, int16_t y) { (void)s; (void)f; (void)x; (void)y; }
 void    plat_hide_sprite(uint8_t s) { (void)s; }
 
 uint16_t plat_map_tile(uint8_t col, uint16_t row)
@@ -154,7 +155,7 @@ static int fit_launchers;         /* side launchers a scenario starts with */
 /* The end creature: its state must hang together, and its arm must be a chain whose
  * parts are no further apart than the arm is out. */
 static int boss_low, boss_reach_max, boss_reach_zero_in_fight;
-static long boss_bullets_seen, boss_fight_ticks;
+static long boss_bullets_seen, boss_fight_ticks, boss_flashes;
 
 static const char *check_boss(void)
 {
@@ -513,7 +514,7 @@ static void end_creature(void)
 	game_start_level(level_no);
 	x2_game.levels_done = x2_game.boss_hits = x2_game.dropped = 0;
 	boss_low = boss_reach_max = boss_reach_zero_in_fight = 0;
-	boss_bullets_seen = boss_fight_ticks = 0;
+	boss_bullets_seen = boss_fight_ticks = boss_flashes = 0;
 	if (overlaps_pixels(160, X2_SHIP_START_Y, d->wake_scroll + 100))
 	{
 		printf("FAIL end creature: no room for the ship below it\n");
@@ -533,6 +534,16 @@ static void end_creature(void)
 		why = check_objects();
 		if (!why && boss_fight_ticks <= 400 && x2_game.boss.energy != d->energy)
 			why = "the end creature lost energy with no shot fired";
+		{
+			int16_t bx, by;                        /* the block flashes for the tick of a hit that counted, and no other */
+			uint8_t shown = game_block(&bx, &by);
+
+			if (!why && x2_game.boss.state != X2_BOSS_GONE && shown
+			    && (shown == X2_BLOCK_FLASH) != (x2_game.boss.energy < energy_was))
+				why = "the end creature's flash does not go with its hits";
+			if (shown == X2_BLOCK_FLASH)
+				boss_flashes++;
+		}
 		if (!why && x2_game.boss.state != X2_BOSS_GONE && x2_game.boss.energy < energy_was)
 		{
 			/* a hit counted: some shot must have been in line with the weak spot */
@@ -572,12 +583,13 @@ static void end_creature(void)
 			done = t;
 	}
 	printf("end creature: woke at tick %ld, fight from %ld (%ld ticks), went down to line %d, arm out to %d, its bullets seen %ld times,\n"
-	       "            %u hits counted, destroyed at tick %ld leaving %ld bubbles, level done at tick %ld with cash %lu\n",
-	       woke, fought, boss_fight_ticks, boss_low, boss_reach_max, boss_bullets_seen, x2_game.boss_hits, died, bubbles, done,
+	       "            %u hits counted (it flashed on %ld ticks), destroyed at tick %ld leaving %ld bubbles, level done at tick %ld with cash %lu\n",
+	       woke, fought, boss_fight_ticks, boss_low, boss_reach_max, boss_bullets_seen, x2_game.boss_hits, boss_flashes, died, bubbles, done,
 	       (unsigned long)x2_game.cash);
 	if (woke < 0 || fought < woke || died < fought || done < died || bubbles != 2 * X2_BOSS_BONUS
 	    || boss_low != X2_BOSS_TOP + 51 || boss_reach_max != X2_BOSS_REACH || !boss_reach_zero_in_fight || !boss_bullets_seen
 	    || x2_game.boss_hits * (X2_WEAPON_MAX + 1) < (unsigned)d->energy || x2_game.dropped
+	    || !boss_flashes
 	    || x2_game.cash < (unsigned long)levels[level_no - 1]->cash_end + 400)
 	{
 		printf("FAIL end creature: the fight did not run as the original's does\n");

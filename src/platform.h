@@ -19,7 +19,11 @@ void    plat_wait_frames(uint8_t frames);        /* block until that many displa
 uint8_t plat_read_pad(void);                     /* X2_PAD_* bits */
 void    plat_set_scroll(uint16_t scroll_y);      /* map pixel row shown at the top of the screen */
 void    plat_show_sprite(uint8_t slot, uint16_t frame, int16_t x, int16_t y);
+void    plat_flash_sprite(uint8_t slot, uint16_t frame, int16_t x, int16_t y);   /* the same, as a shape in one colour */
 void    plat_hide_sprite(uint8_t slot);
+#define X2_FLASH_COLOUR 7     /* $1594, $2504: what was hit is drawn for one tick with planes 0-2 set, plane 3 clear */
+#define X2_BLOCK_SHOWN  1
+#define X2_BLOCK_FLASH  2     /* the block as a shape in the flash colour */
 
 /* Level data the core reads. */
 uint16_t       plat_map_tile(uint8_t col, uint16_t row);  /* tile id of a map cell, 0 = empty */
@@ -27,7 +31,7 @@ void           plat_set_map_tile(uint8_t col, uint16_t row, uint16_t tile);   /*
 void           plat_show_status(int16_t energy, uint32_t score, uint8_t lives, uint32_t cash, uint8_t done);   /* lives 0 = game over; done = level finished */
 /* A block of map tiles shown over the scenery at a place of its own (the end creature of
  * level 1; its tiles are x2_boss_def.tiles of the level that was loaded). */
-void           plat_place_block(uint8_t shown, int16_t x, int16_t y);
+void           plat_place_block(uint8_t shown, int16_t x, int16_t y);      /* 0 or X2_BLOCK_* */
 void           plat_set_block_tile(uint8_t cell, uint16_t tile);
 const uint8_t *plat_tile_solid(uint16_t tile);            /* 16 rows x 2 bytes, bit 15 = left pixel, 1 = solid */
 const uint8_t *plat_ship_mask(void);                      /* X2_SHIP_MASK_ROWS x 4 bytes, bit 31 = left pixel */

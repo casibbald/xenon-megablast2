@@ -24,6 +24,7 @@
 #include "gen_data1.h"
 
 #define X2_CLUT        0
+#define X2_FLASH_CLUT  1         /* every colour is the flash colour */
 #define X2_CLUT_COLORS 17        /* entry 0 transparent + 16 ST colours */
 #define X2_TIMER_COOKIE 0x58
 /* VKY_MSTR_CTRL_0: bit 0 TEXT, bit 1 OVERLAY, bit 2 GRAPH, bit 4 TILE, bit 5 SPRITE.  f256lib's
@@ -50,12 +51,16 @@ static byte     shown_lives, shown_done;
 /* The end creature's block is a second tile map, in front of the level's, that is moved
  * by its scroll registers.  The block sits at a fixed place in that map with empty cells
  * all round, enough for it to be anywhere from just above the screen to the panel. */
-#define X2_BLOCK_COLS  22
+/* The map holds the block twice, a screen and two cells apart: the second copy names
+ * the flash palette, so showing the block as a one-colour shape is one more scroll. */
+#define X2_BLOCK_COPY  22        /* cells from the block to its flash copy */
+#define X2_BLOCK_COLS  (2 * X2_BLOCK_COPY)
 #define X2_BLOCK_ROWS  28
 #define X2_BLOCK_COL   7         /* with no scroll its left edge is at x = 112 */
 #define X2_BLOCK_ROW   8
+#define X2_ENTRY_CLUT  11        /* palette number in a tile map entry: bit 11 upwards */
 
-static byte block_cols, block_shown;
+static byte block_cols, block_shown, sprite_clut;
 
 static void show_number(byte col, uint32_t value)
 {
@@ -128,7 +133,11 @@ void plat_init(void)
 	byte i;
 
 	for (i = 0; i < X2_CLUT_COLORS; i++)
+	{
 		graphicsDefineColor(X2_CLUT, i, x2_clut[i * 4 + 2], x2_clut[i * 4 + 1], x2_clut[i * 4]);
+		graphicsDefineColor(X2_FLASH_CLUT, i, x2_clut[(X2_FLASH_COLOUR + 1) * 4 + 2], x2_clut[(X2_FLASH_COLOUR + 1) * 4 + 1],
+		                    x2_clut[(X2_FLASH_COLOUR + 1) * 4]);
+	}
 	POKE(VKY_MSTR_CTRL_0, X2_VIDEO_MODE);
 	graphicsSetBackgroundRGB(0, 0, 0);
 	graphicsSetLayerTile(0, 1);              /* in front: the end creature's block */
@@ -165,8 +174,11 @@ void plat_load_level(uint8_t level)
 
 void plat_set_block_tile(uint8_t cell, uint16_t tile)
 {
-	FAR_POKEW(X2_BLOCK_MAP_ADDR + (uint16_t)(((X2_BLOCK_ROW + cell / block_cols) * X2_BLOCK_COLS + X2_BLOCK_COL
-	                                          + cell % block_cols) * 2), tile);
+	uint32_t at = X2_BLOCK_MAP_ADDR + (uint16_t)(((X2_BLOCK_ROW + cell / block_cols) * X2_BLOCK_COLS + X2_BLOCK_COL
+	                                              + cell % block_cols) * 2);
+
+	FAR_POKEW(at, tile);
+	FAR_POKEW(at + X2_BLOCK_COPY * 2, tile ? tile | (X2_FLASH_CLUT << X2_ENTRY_CLUT) : 0);
 }
 
 void plat_place_block(uint8_t shown, int16_t x, int16_t y)
@@ -175,12 +187,14 @@ void plat_place_block(uint8_t shown, int16_t x, int16_t y)
 
 	if (sx < 0 || sy < 0 || sy > X2_BLOCK_ROWS * 16 - 240 || !block_cols)
 		shown = 0;
+	if (shown == X2_BLOCK_FLASH)
+		sx += X2_BLOCK_COPY * 16;
 	if (shown)
 		tileSetScroll(1, (byte)(sx & 15), (uint16_t)sx >> 4, (byte)(sy & 15), (uint16_t)sy >> 4);
-	if (shown != block_shown)
+	if ((shown != 0) != block_shown)
 	{
-		block_shown = shown;
-		tileSetVisible(1, shown);
+		block_shown = shown != 0;
+		tileSetVisible(1, block_shown);
 	}
 }
 
@@ -293,9 +307,16 @@ void plat_show_sprite(uint8_t slot, uint16_t frame, int16_t x, int16_t y)
 		return;
 	}
 	spriteDefine(slot, (frame < game_main_frames() ? X2_MAIN_SPRITES_ADDR : X2_LEVEL_SPRITES_ADDR) + f->offset,
-	             f->cell, X2_CLUT, 0);
+	             f->cell, sprite_clut, 0);
 	spriteSetPosition(slot, (uint16_t)(x + 32), (uint16_t)(y + 32));
 	spriteSetVisible(slot, true);
+}
+
+void plat_flash_sprite(uint8_t slot, uint16_t frame, int16_t x, int16_t y)
+{
+	sprite_clut = X2_FLASH_CLUT;
+	plat_show_sprite(slot, frame, x, y);
+	sprite_clut = X2_CLUT;
 }
 
 void plat_hide_sprite(uint8_t slot)

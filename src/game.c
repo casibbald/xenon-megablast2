@@ -1644,7 +1644,9 @@ static uint8_t hit_boss(int16_t x1, int16_t y1, int16_t x2, int16_t y2, uint8_t 
 	return 2;
 }
 
-/* For the display: is the creature's block on screen, and where ($5081A). */
+/* For the display: is the creature's block on screen (0 = no), and where ($5081A).  For
+ * the tick after a hit that counted, the original draws the block as a shape in one
+ * colour and leaves the weak spot's frame out ($50876, $2504): X2_BLOCK_FLASH. */
 uint8_t game_block(int16_t *x, int16_t *y)
 {
 	const struct x2_boss_def *d = level_data->boss;
@@ -1653,7 +1655,9 @@ uint8_t game_block(int16_t *x, int16_t *y)
 		return 0;
 	*x = X2_BOSS_X;
 	*y = x2_game.boss.y - (int16_t)x2_game.scroll_y;
-	return *y > -(int16_t)(d->rows * 16) && *y < X2_SCREEN_ROWS;
+	if (*y <= -(int16_t)(d->rows * 16) || *y >= X2_SCREEN_ROWS)
+		return 0;
+	return x2_game.boss.flash ? X2_BLOCK_FLASH : X2_BLOCK_SHOWN;
 }
 
 /* Its sprites: 0 = the weak spot, 1..8 = the arm from the creature outwards. */

@@ -382,6 +382,11 @@ sheets are in memory order and mostly unnamed.
   hit routine only destroys the shot.
 * **Hits** (`$503DA`): a shot that meets the box is used up, but it only counts if it
   also meets x 152..167, top + 68..top + 82. Ramming and the zapper do not hurt it.
+  A hit that counts swaps the draw routine for one tick to `$50876`, which draws the
+  whole block through `$2504` instead of `$21AC` and leaves the weak spot's frame out.
+  `$2504` writes every pixel of every tile with bitplanes 0-2 set and plane 3 clear:
+  the creature shows as a flat shape in colour 7 (`#ffdaff` in level 1). A shot that
+  only meets the box leaves no mark at all. There is no impact sprite.
 * **End**: at energy 0 the whole enemy list is dropped (`$F14`), nine small and nine
   big credit bubbles appear at random places (`$E7E` -> `$2996`; `$CA4` counts them),
   twenty explosions go off across the screen (`$E84` -> `$4A98`) and `$A07` is set.
@@ -446,6 +451,11 @@ sheets are in memory order and mostly unnamed.
   boxes for overlap. If no object is hit, control passes to the level module's hook at
   `$4F00C` (`test_bg_hit` in the left-over source); in level 1 that hook just returns
   "no hit". Objects of type `$B8` are containers whose children hang off `$5A`.
+* **What a hit looks like**: nothing is spawned where a shot lands. The ordinary hit
+  routine (`$6240`) swaps the object's draw routine for one tick to `$1594`, which draws
+  the object's mask with bitplanes 0-2 set and plane 3 clear - its shape in colour 7 -
+  and puts the usual routine (`$10A2`) back. Level 1's end creature does the same with
+  its tile block (`$2504`). Only an object that runs out of energy gets an explosion.
 
 ## 8. Not done yet
 

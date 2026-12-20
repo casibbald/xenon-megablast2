@@ -10,8 +10,8 @@
 #define X2_BULLET_SLOT      (X2_ENEMY_SLOT + X2_MAX_ENEMIES)
 #define X2_BLAST_SLOT       (X2_BULLET_SLOT + X2_MAX_BULLETS)    /* all 64 hardware sprites */
 
-/* An object that was hit this tick is left out for one tick (the original draws it
- * in a flash colour instead). */
+/* An object that was hit this tick is drawn for one tick as a shape in one colour
+ * ($1594). */
 static void draw_objects(void)
 {
 	static uint8_t spare_slot[X2_MAX_ENEMIES];
@@ -33,7 +33,7 @@ static void draw_objects(void)
 		if (x2_game.enemies[i].active && !(x2_game.enemies[i].flags & X2_DEF_TILES))
 		{
 			if (x2_game.enemies[i].flash)
-				plat_hide_sprite(X2_ENEMY_SLOT + i);
+				plat_flash_sprite(X2_ENEMY_SLOT + i, x2_game.enemies[i].anim.frame, game_enemy_x(i), game_enemy_y(i));
 			else
 				plat_show_sprite(X2_ENEMY_SLOT + i, x2_game.enemies[i].anim.frame, game_enemy_x(i), game_enemy_y(i));
 		}
@@ -46,10 +46,7 @@ static void draw_objects(void)
 	for (n = 0; n <= X2_BOSS_ARM && used < spare; n++)          /* so does the end creature: weak spot and arm */
 		if (game_boss_sprite(n, &frame, &x, &y))
 			plat_show_sprite(spare_slot[used++], frame, x, y);
-	if (game_block(&x, &y))
-		plat_place_block(1, x, y);
-	else
-		plat_place_block(0, 0, 0);
+	plat_place_block(game_block(&x, &y), x, y);
 	for (n = 0; n < X2_MAX_LAUNCHERS && used + 1 < spare; n++)   /* so do the side launchers: pod and flame */
 		if (game_launcher(n, &frame, &flame, &x, &y))
 		{
