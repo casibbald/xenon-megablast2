@@ -1,0 +1,43 @@
+# xenon-megablast2
+
+Reverse engineering of the Atari ST release of *Xenon 2: Megablast* (The Bitmap Brothers /
+The Assembly Line, Image Works 1989), with the aim of a C reimplementation for the Foenix
+F256K and a Rust/Bevy version driven by the same extracted data.
+
+## Status
+
+| Area | State |
+| --- | --- |
+| Disk format, boot loader, Copylock protection | Done, removed statically (`tools/x2/copylock.py`) |
+| Intro/loader program (`$40000`) | Decrypted and disassembled |
+| Main game program (`$400`, 235 KB) | Decrypted; ~25 KB of code reached by the disassembler so far, not yet annotated |
+| Level modules 1-5 (LZHUF on disk 2) | Unpacked; maps, tiles, palettes and sprite frames decoded |
+| Graphics extraction | Intro logos/title/font, level maps + tiles, sprite sheets (PNG) |
+| Audio extraction | Intro samples to WAV; in-game YM2149 driver located and dumped, not yet converted |
+| Game logic (objects, waves, shop, collisions) | Not started |
+| Asset export | F256K-ready tiles, maps, CLUTs and sprite cells, plus PNG/JSON for Bevy (`tools/export_assets.py`) |
+| F256K port | Level viewer (scrolling level 1 map + one sprite) builds to `build/xenon2.pgz` with oscar64 `f256k-support` + f256lib-oscar64; runs in the Foenijs emulator, not yet on hardware |
+| Bevy version | Not started |
+
+Details are in [docs/REVERSE_ENGINEERING.md](docs/REVERSE_ENGINEERING.md); the port plan
+is in [docs/PORT_PLAN.md](docs/PORT_PLAN.md).
+
+## Extracting from your own disks
+
+```sh
+pip install pillow capstone
+python3 tools/extract.py \
+    --disk1 "Xenon 2 - Megablast (1989)(Image Works)(Disk 1 of 2)[!].zip" \
+    --disk2 "Xenon 2 - Megablast (1989)(Image Works)(Disk 2 of 2)[!].zip"
+```
+
+Disk 1 has to be a dump of the original that still carries the Copylock key sector
+(track 0, sector 6); the cracked images use different layouts. Output goes to
+`extracted/` (`bin/`, `gfx/`, `audio/`, `lst/`, `MANIFEST.txt`). Then
+`python3 tools/export_assets.py` writes the target-ready assets to `extracted/assets/`.
+
+## What is and is not in this repository
+
+The repository holds tools, notes and new code. The game's program code, graphics and
+music are copyrighted (the music is Bomb the Bass's "Megablast"), so `extracted/` and
+disk images are git-ignored and are regenerated locally from your own disks.

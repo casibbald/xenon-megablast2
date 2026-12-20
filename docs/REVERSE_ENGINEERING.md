@@ -1,0 +1,163 @@
+# Xenon 2: Megablast (Atari ST) - reverse-engineering notes
+
+All addresses are 68000 addresses in hex. Everything here was derived from the Pasti
+dumps `Disk 1 of 2 [!]` and `Disk 2 of 2 [!]` and can be reproduced with
+`tools/extract.py`. "Verified" means checked against the bytes, not against a running
+machine: nothing has been executed in an emulator yet.
+
+## 1. The disk images
+
+Both disks are single-sided, 80 tracks, 10 sectors per track (800 x 512 bytes). The boot
+sectors carry a BPB but there is **no filesystem**: everything is read by logical sector
+number (`track * 10 + sector - 1`) straight through the WD1772.
+
+| Image | What it is |
+| --- | --- |
+| `Disk 1 [!].stx` | Original. Track 0 sector 6 is the Copylock key sector (CRC error, fuzzy bits, read time 17073 us against 16384 us nominal) |
+| `Disk 1 [a] / [a2] / [a3]` | Same sector data; only the unstable bytes of the key sector differ |
+| `Disk 1 (no flags).st` | Not the original: Copylock already removed, main game stored unencrypted, a "PRESS T FOR TRAINER" hook added, loader patched to read the level data from side 1. It is side 0 of a two-sided crack |
+| `Disk 1 [cr Fallen Angels].st` | Original plus crack intro (sectors 790-794), fixed key sector, key `$DE534692` patched in |
+| `Disk 2 [!] / [a] / [a2] / [b2]` | Identical sector data |
+| `Disk 2 [b].st` | Mislabelled: holds part of the cracked disk 1 data, no boot sector |
+| `[cr Bitcrack Brothers]`, `[cr Delight]`, `[cr Replicants]` | Two-sided single-disk cracks: disk 2's sectors on side 1, a cracked disk 1 on side 0 |
+
+### Disk 1 layout
+
+| Logical sectors | Content |
+| --- | --- |
+| 0 | Boot sector, OEM tag `X2` |
+| 5 | Copylock key sector: `Rob Northen Comp` + serial |
+| 10-329 | Intro/loader, Copylock-wrapped, loaded to `$40000` |
+| 340-799 | Main game, XOR-chained, loaded to `$400` |
+
+### Disk 2 layout
+
+Sector 0 is a boot sector tagged `X2B` (the game checks for `X2B ` at offset 2 to
+recognise the disk). Sectors 1-799 are one continuous LZHUF-packed stream (section 5).
+
+## 2. Boot sector
+
+1. `$FF8260 & 3 == 2` -> prints "Xenon 2 needs a colour monitor" and hangs.
+2. Masks the MFP except the keyboard ACIA, installs a stub ACIA handler at `$118`.
+3. Own FDC routine (seek, read-sector, DMA) reads 320 sectors from logical 10 to
+   `$40000` and jumps there. TOS is never used again.
+
+## 3. Copylock (Rob Northen, two nested instances)
+
+`$40000` starts with a Copylock wrapper. Its body is encrypted per instruction and
+decoded on the fly by the trace exception handler: before each instruction runs,
+`long(pc) ^= swap(not(long(pc - 4)))`, and the previous instruction is re-encrypted.
+`ILLEGAL` (`$4AFC`) toggles tracing. `tools/x2/copylock.py` does the same decode
+statically.
+
+What the wrapper does:
+
+* points exception vectors 2-9 into itself;
+* reads track 0 sector 1 and sector 6 while polling the DMA address counter, and requires
+  sector 6 to take at least 2 % longer than sector 1 (the slow-bitrate sector);
+* requires sector 6 to start with `Rob Northen Comp`;
+* key = for the first six longs of the sector: `key = rol(key + long, 3)` -> `$DE534692`;
+* the key is written into the trace vector (`$24`), so every later stage depends on it.
+
+Layer 1 (`$406D0`): `$24 ^= $DE553A6C` -> `$67CFE`, a 34-byte handler at the end of the
+loaded image. It moves `$406F0-$67CFE` down to `$40000` with
+`out[i] = in[i] ^ out[i-1]` (seed `key.b ^ $B8 = $2A`), then restarts at `$40000`.
+
+Layer 2: the decrypted program runs 124 bytes of real start-up code, pushes
+`$DE575726` and enters a second Copylock that repeats the disk check. Its tail
+(`$40736`) XORs itself with the key, decrypts `$40A7C` upwards with the same running XOR
+(seed `$2A`) and finally `$24 ^= $DE575726` -> `$411B4`, the real entry, reached through
+a trace exception. Two instructions modify the opcode that follows them and rely on the
+68000 prefetch to execute the old one - an anti-emulation trick.
+
+Result: `intro_40000.bin`, 161294 bytes. Cross-checks: the unflagged `.st` image (a
+memory-dump crack) matches it byte for byte outside the Copylock areas and one trainer
+patch, and the Fallen Angels crack patches in the same key value.
+
+## 4. Intro / loader program (`$40000`, entry `$411B4`)
+
+Only about 2.7 KB is code; the rest is graphics and sample data.
+
+* Timer A (`$134` -> `$417C4`) at 2457600 / 4 / 77 = 7979 Hz plays 8-bit samples through
+  the YM2149: each byte indexes a 256 x 8 table at `$41822` of volume triples for
+  channels A/B/C. Two samples (`$4BB0A`, 64706 bytes; `$5B7CC`, 48704 bytes) are
+  sequenced by the 12-entry playlist at `$41760`.
+* While the logos zoom in and out it loads the main game in the background: 460 sectors
+  from logical 340 to `$400`, one sector per poll of the FDC interrupt line.
+* Graphics: 16x16 two-plane font at `$42022` (character order at `$416C9`), four
+  two-plane logos (Image Works `$43C8A` 64x133, Bitmap Brothers `$4347E` 80x103,
+  Rhythm King `$42E2A` 80x81, Bomb the Bass `$42722` 96x75), 320x94 four-plane title at
+  `$4804A`. Palette at `$40A5C`.
+* After "INSERT OTHER DISK" it re-reads sector 0 until it finds `X2B `, runs the running
+  XOR (seed `$2A`) **twice** over `$400-$40000`, sets `$24 ^= $415B4` -> `$400`,
+  turns tracing on and executes `JMP $800`: the trace exception lands on `$400`.
+
+## 5. Main game program (`$400-$39C00`, entry `$400` -> `$787A`)
+
+* Points every exception vector at `$787A` (any crash restarts the game), stack `$3D7FC`.
+* VBL handler `$294E` (alternate `$2924` during disk access), keyboard ACIA `$FC2`.
+* Game speed: one logic frame per 3 VBLs at 50 Hz, per 4 at 60 Hz (`$410`).
+* Two screens: `$3D800` and `$45F00`; line offset table at `$3D41C`.
+* 48 parallax stars in 4 layers (`$2ABA`/`$2B1A`), drawn only where the screen is empty.
+* Music/effects driver: init `$2CF42` (D0 = tune), play `$2CF50` (once per VBL),
+  effect `$2CF7A` (D0 = effect, D1 = channel). Driver and data run to `$32D5C`.
+* Disk routine `$9824` (D0 = stream sector, D1 = count, A0 = buffer). Stream sectors
+  1-18 are copied from RAM (`$32B5C + n * $200`, embedded in the program); sector
+  n > 18 is physical sector n - 18 of disk 2.
+* Level table at `$784A`, 8 bytes per level: cache pointer, start sector, byte offset.
+  On machines with more than 512 KB (probed by writing `ERIC` above `$80000`) unpacked
+  levels are cached so they never reload.
+* Left-over assembler source text survives in the padding, e.g. `rsset custom_code`,
+  `bgscr_ptr rs.l 1`, `map_ptr rs.l 1`, `modbase_ptr rs.l 1`, `test_bg_hit rs.l 1`.
+
+### Level packing
+
+LZHUF (LZSS with 4096-byte window, matches up to 60 bytes, adaptive Huffman), decoder at
+`$9146`. Two deviations from stock LZHUF.C: the window is pre-filled LArc-style, and
+each file is framed as zero padding, marker `$2A`, 32-bit **little-endian** unpacked
+size, bitstream.
+
+| Level | Stream offset | Packed | Unpacked |
+| --- | --- | --- | --- |
+| 1 | `$4` | 71513 | 124060 |
+| 2 | `$11761` | 78679 | 137836 |
+| 3 | `$24ABC` | 83328 | 145496 |
+| 4 | `$39040` | 110436 | 183880 |
+| 5 | `$53FA8` | 74238 | 165944 |
+
+## 6. Level module format (loaded at `$4F000`)
+
+A level is data **and code**. The header is a table of pointers and `BRA.W` entries:
+
+| Offset | Meaning |
+| --- | --- |
+| `$00` | pointer: object / attack-wave data (format not decoded yet) |
+| `$04` | pointer: background map |
+| `$08` | pointer: tile base |
+| `$0C`, `$10`, `$18`, `$20`, `$24`, `$2C` | `BRA.W` level-specific code hooks called by the main program |
+| `$14`, `$28`, `$30`-`$38` | further data pointers (not decoded yet) |
+| `$1C` | pointer: 16-word palette (colours 1-3 change per level) |
+| `$3C`, `$3E` | two words read at `$7D08`/`$7D30` (not decoded yet) |
+
+**Map**: 300 rows of 20 words (6000 words), one word per 16x16 tile. The level starts at
+the last row and scrolls towards row 0.
+
+* `0` - empty: only the star layer is drawn.
+* `1..$7FFF` - opaque tile at `tile_base + word * 16`: 16 rows x 4 plane words (128 bytes).
+* bit 15 set - masked tile at `tile_base + (word & $7FFF) * 16`: 16 rows x 12 bytes
+  (mask long for planes 0/1, data long planes 0/1, data long planes 2/3), drawn over the
+  star layer.
+
+**Sprite frame** (routine `$10AE`, A0 = frame, D0/D1 = x/y): words `x hotspot`,
+`y hotspot`, `width`, `height - 1`; then for each row and each 16-pixel column five
+words: plane 0, plane 1, plane 2, plane 3, mask (mask bit set = transparent). Frames are
+found by scanning for this shape; the per-object animation tables that name them are not
+decoded yet, so the sheets are in memory order and unnamed.
+
+## 7. Not done yet
+
+* Object system, attack waves, collision, weapons, shop logic, high scores.
+* The remaining level-header fields and hook routines.
+* Code reached only through jump tables (the disassembler follows direct branches only).
+* Converting the YM2149 tune to a portable format (needs the driver run frame by frame).
+* Any run-time verification in an emulator.

@@ -1,0 +1,181 @@
+"""Asset export in two flavours:
+
+* neutral  - RGBA PNG atlases plus JSON (for the Bevy version or any modern engine)
+* F256K    - raw data for the Vicky chip: 8-bit-per-pixel tiles and sprites where pixel 0
+             is transparent, CLUTs in B,G,R,A order, 16-bit little-endian tile-map entries
+
+Colour mapping for the F256K: ST colour n becomes CLUT index n + 1, because Vicky always
+treats pixel value 0 as transparent and the ST art uses colour 0 as solid black.
+"""
+import json
+import os
+import struct
+
+from PIL import Image
+
+from . import gfx
+
+SPRITE_CELLS = (8, 16, 24, 32)       # Vicky sprite sizes
+# Tile-map entry layout.  Low byte = tile number, tile set from bit 8 (as in f256lib's
+# tilemap example); the CLUT position is unverified and unused (always CLUT 0).
+ENTRY_SET_SHIFT, ENTRY_CLUT_SHIFT = 8, 11
+
+
+def tile_pixels(d, hdr, word):
+    """256 pixel values for one tile: 0 = transparent, n + 1 = ST colour n."""
+    if word == 0:
+        return bytes(256)
+    out = bytearray(256)
+    o = hdr["tile_base"] - gfx.LEVEL_BASE + (word & 0x7FFF) * 16
+    for y in range(16):
+        if word & 0x8000:
+            m0, m1, p0, p1, p2, p3 = struct.unpack_from(">6H", d, o + y * 12)
+            cols = gfx.chunky((p0, p1, p2, p3), 4)
+            keep = gfx.chunky((m0 & m1,), 1)
+            for x in range(16):
+                out[y * 16 + x] = 0 if keep[x] and not cols[x] else cols[x] + 1
+        else:
+            for x, ci in enumerate(gfx.chunky(struct.unpack_from(">4H", d, o + y * 8), 4)):
+                out[y * 16 + x] = ci + 1
+    return bytes(out)
+
+
+def clut(pal):
+    """Vicky CLUT: entry 0 transparent, entries 1..16 the ST palette, 4 bytes B,G,R,A."""
+    out = bytearray(4)
+    for r, g, b in pal:
+        out += bytes((b, g, r, 255))
+    return bytes(out)
+
+
+def rgba_from_pixels(pixels, size, pal):
+    img = Image.new("RGBA", size, (0, 0, 0, 0))
+    img.putdata([(0, 0, 0, 0) if p == 0 else pal[p - 1] + (255,) for p in pixels])
+    return img
+
+
+def sprite_cell(frame):
+    """Smallest Vicky sprite size holding the frame, or None if it needs splitting."""
+    need = max(frame["width"], frame["height"])
+    return next((c for c in SPRITE_CELLS if c >= need), None)
+
+
+def sprite_pixels(frame, cell):
+    out = bytearray(cell * cell)
+    for y, row in enumerate(frame["rows"][:cell]):
+        for x, p in enumerate(row[:min(cell, frame["width"])]):
+            if p is not None:
+                out[y * cell + x] = p + 1
+    return bytes(out)
+
+
+def export_sprites(frames, pal, outdir, name):
+    """Write <name>_sprites.bin (cells back to back), an RGBA atlas and a JSON index."""
+    index, blob = [], bytearray()
+    per_row, cw = 16, 34
+    atlas = Image.new("RGBA", (per_row * cw, ((len(frames) + per_row - 1) // per_row) * cw), (0, 0, 0, 0))
+    for i, f in enumerate(frames):
+        cell = sprite_cell(f)
+        ax, ay = (i % per_row) * cw + 1, (i // per_row) * cw + 1
+        entry = dict(id=i, source_offset=f["offset"], hot_x=f["hot"][0], hot_y=f["hot"][1],
+                     width=f["width"], height=f["height"], atlas_x=ax, atlas_y=ay)
+        if cell is None:
+            entry["f256"] = None   # larger than 32x32: must be split into several sprites
+        else:
+            entry["f256"] = dict(cell=cell, offset=len(blob))
+            blob += sprite_pixels(f, cell)
+        atlas.paste(gfx.sprite_image(f, pal).crop((0, 0, min(32, f["width"]), min(32, f["height"]))), (ax, ay))
+        index.append(entry)
+    with open(os.path.join(outdir, f"{name}_sprites.bin"), "wb") as fh:
+        fh.write(blob)
+    atlas.save(os.path.join(outdir, f"{name}_sprites.png"))
+    with open(os.path.join(outdir, f"{name}_sprites.json"), "w") as fh:
+        json.dump(dict(cell_pitch=cw, frames=index), fh, indent=1)
+    return len(blob), sum(1 for e in index if e["f256"] is None), index
+
+
+def export_level(data, outdir, n):
+    """Tiles, map, palette and sprites of one level module in both flavours."""
+    os.makedirs(outdir, exist_ok=True)
+    hdr = gfx.level_header(data)
+    pal = gfx.palette_at(data, hdr["palette"] - gfx.LEVEL_BASE)
+    rows = gfx.level_map(data, hdr)
+    limit = (len(data) - (hdr["tile_base"] - gfx.LEVEL_BASE)) // 16 - 12
+    words = sorted({w for row in rows for w in row if w and (w & 0x7FFF) < limit})
+    ids = {0: 0}
+    ids.update({w: i + 1 for i, w in enumerate(words)})   # tile id 0 = empty
+    tiles = [bytes(256)] + [tile_pixels(data, hdr, w) for w in words]
+
+    with open(os.path.join(outdir, "tiles.bin"), "wb") as fh:      # 256 bytes per tile, 256 tiles per set
+        fh.write(b"".join(tiles))
+    with open(os.path.join(outdir, "palette.clut"), "wb") as fh:
+        fh.write(clut(pal))
+    with open(os.path.join(outdir, "map_f256.bin"), "wb") as fh:   # 300 x 20 entries, row 0 first
+        for row in rows:
+            for w in row:
+                t = ids.get(w, 0)
+                fh.write(struct.pack("<H", (t & 0xFF) | ((t >> 8) << ENTRY_SET_SHIFT)))
+    atlas = Image.new("RGBA", (16 * 16, ((len(tiles) + 15) // 16) * 16), (0, 0, 0, 0))
+    for i, t in enumerate(tiles):
+        atlas.paste(rgba_from_pixels(t, (16, 16), pal), ((i % 16) * 16, (i // 16) * 16))
+    atlas.save(os.path.join(outdir, "tiles.png"))
+    frames = gfx.scan_sprites(data, 0x40)
+    sprite_bytes, oversize, index = export_sprites(frames, pal, outdir, "level")
+    meta = dict(level=n, columns=20, rows=len(rows), tile_size=16, tile_count=len(tiles),
+                start_row=len(rows) - 1, palette=["#%02x%02x%02x" % c for c in pal],
+                masked_tile_ids=[ids[w] for w in words if w & 0x8000],
+                map=[[ids.get(w, 0) for w in row] for row in rows])
+    with open(os.path.join(outdir, "level.json"), "w") as fh:
+        json.dump(meta, fh)
+    return dict(level=n, tiles=len(tiles), tile_sets=(len(tiles) + 255) // 256, tile_bytes=len(tiles) * 256,
+                sprite_frames=len(frames), sprite_bytes=sprite_bytes, oversize_sprites=oversize, frame_index=index)
+
+
+# F256K memory layout used by src/f256k_main.c (512 KB machine, program in the low 64 KB)
+F256_TILES_ADDR, F256_MAP_ADDR, F256_LEVEL_SPRITES_ADDR, F256_MAIN_SPRITES_ADDR = 0x10000, 0x30000, 0x34000, 0x48000
+CHUNK = 0x10000
+
+
+def _embed_chunks(tag, addr, length, path):
+    """oscar64 #pragma/#embed blocks placing a file at a 24-bit address, 64 KB per region."""
+    out = []
+    for i, off in enumerate(range(0, length, CHUNK)):
+        n = min(CHUNK, length - off)
+        name = f"{tag}{i}"
+        out += [f"#pragma section({name}, 0)",
+                f"#pragma region({name}, 0x{addr + off:x}, 0x{addr + off + ((n + 0xFF) & ~0xFF):x}, , , {{{name}}})",
+                f"#pragma data({name})",
+                f"__export const char x2_{name}[] = {{",
+                f"\t#embed {n} {off} \"{path}\"",
+                "};"]
+    return out
+
+
+def _frame_table(name, index):
+    rows = []
+    for e in index:
+        f = e["f256"]
+        rows.append("\t{%d, %d, %d, %d, %d, %d}," % (f["offset"] if f else 0, f["cell"] if f else 0,
+                                                    e["hot_x"], e["hot_y"], e["width"], e["height"]))
+    return [f"static const struct x2_frame {name}[] = {{"] + rows + ["};"]
+
+
+def write_f256_header(path, n, level, main_bytes, main_index, assets_rel="../extracted/assets"):
+    """Generated C header for one level: addresses, embedded assets, palette, frame tables."""
+    lv = f"{assets_rel}/level{n}"
+    lines = [f"/* Generated by tools/export_assets.py for level {n} - do not edit, do not commit. */",
+             f"#define X2_TILES_ADDR          0x{F256_TILES_ADDR:x}ul",
+             f"#define X2_TILE_SETS           {level['tile_sets']}",
+             f"#define X2_MAP_ADDR            0x{F256_MAP_ADDR:x}ul",
+             f"#define X2_LEVEL_SPRITES_ADDR  0x{F256_LEVEL_SPRITES_ADDR:x}ul",
+             f"#define X2_MAIN_SPRITES_ADDR   0x{F256_MAIN_SPRITES_ADDR:x}ul",
+             f"#define X2_MAIN_FRAMES         {len(main_index)}",
+             f"#define X2_LEVEL_FRAMES        {len(level['frame_index'])}", ""]
+    lines += _embed_chunks("tiles", F256_TILES_ADDR, level["tile_bytes"], f"{lv}/tiles.bin")
+    lines += _embed_chunks("map", F256_MAP_ADDR, 300 * 20 * 2, f"{lv}/map_f256.bin")
+    lines += _embed_chunks("lspr", F256_LEVEL_SPRITES_ADDR, level["sprite_bytes"], f"{lv}/level_sprites.bin")
+    lines += _embed_chunks("mspr", F256_MAIN_SPRITES_ADDR, main_bytes, f"{assets_rel}/common/main_sprites.bin")
+    lines += ["#pragma data(data)", "", "static const char x2_clut[] = {", f"\t#embed \"{lv}/palette.clut\"", "};", ""]
+    lines += _frame_table("x2_main_frames", main_index) + [""] + _frame_table("x2_level_frames", level["frame_index"])
+    with open(path, "w") as fh:
+        fh.write("\n".join(lines) + "\n")

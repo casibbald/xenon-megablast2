@@ -1,0 +1,14 @@
+# Everything derived from the original disks is copyrighted game code/data: never commit it.
+extracted/
+*.st
+*.stx
+*.msa
+*.zip
+__pycache__/
+*.pyc
+build/
+*.prg
+*.d64
+third_party/
+src/gen_level*.h
+.idea/
