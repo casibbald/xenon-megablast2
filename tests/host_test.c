@@ -1,6 +1,8 @@
 /* Host test for the portable core: drives the ship through level maps and checks, with
- * a check that shares no code or data with the game's collision routine, that the ship
- * silhouette never overlaps a solid background pixel.
+ * checks that share no code with the game's collision routines, that
+ *   - the ship silhouette never overlaps a solid background pixel,
+ *   - no shot is left inside an enemy's box and no enemy's box is left on the ship's,
+ *   - enemies, bullets and their flight-path scripts stay inside their tables and pools.
  *
  *   make test            (needs ./extracted/assets from tools/export_assets.py)
  */
@@ -10,6 +12,21 @@
 #include "../src/game.h"
 #include "../src/platform.h"
 #include "../src/x2_formats.h"
+#include "../src/gen_common.h"
+#include "../src/gen_data1.h"
+#include "../src/gen_data2.h"
+#include "../src/gen_data3.h"
+#include "../src/gen_data4.h"
+#include "../src/gen_data5.h"
+
+static const struct x2_level_data *const levels[5] = {
+	&x2_level1_data, &x2_level2_data, &x2_level3_data, &x2_level4_data, &x2_level5_data,
+};
+static const unsigned path_words[5] = {
+	sizeof x2_l1_paths / sizeof x2_l1_paths[0], sizeof x2_l2_paths / sizeof x2_l2_paths[0],
+	sizeof x2_l3_paths / sizeof x2_l3_paths[0], sizeof x2_l4_paths / sizeof x2_l4_paths[0],
+	sizeof x2_l5_paths / sizeof x2_l5_paths[0],
+};
 
 static unsigned char *tiles, *map, *solid, *mask;
 static long tiles_len;
@@ -57,8 +74,7 @@ uint16_t plat_map_tile(uint8_t col, uint16_t row)
 }
 const uint8_t *plat_tile_solid(uint16_t tile) { return solid + (long)tile * 32; }
 const uint8_t *plat_ship_mask(void) { return mask; }
-uint16_t plat_ship_frame(int8_t bank) { (void)bank; return 0; }
-uint16_t plat_shot_frame(void) { return 0; }
+const struct x2_level_data *plat_level_data(uint8_t level) { return levels[level - 1]; }
 
 /* ---- independent check: silhouette bits against the tile pixels themselves ---- */
 static int overlaps_pixels(int x, int y, unsigned scroll_y)
@@ -91,13 +107,87 @@ static unsigned next_random(void)
 static long failures;
 static uint8_t level_no = 1;
 
+/* ---- independent check: boxes rebuilt from the frame tables ---- */
+static void frame_box(unsigned frame, int x, int y, int *box)
+{
+	const struct x2_frame *f = frame < X2_MAIN_FRAMES ? &x2_main_frames[frame]
+	                                                  : &levels[level_no - 1]->frames[frame - X2_MAIN_FRAMES];
+
+	box[0] = x + f->box_x - f->hot_x;
+	box[1] = y + f->box_y - f->hot_y;
+	box[2] = box[0] + f->box_w - 1;
+	box[3] = box[1] + f->box_h - 1;
+	if (f->box_w == 0)
+		box[0] = box[1] = box[2] = box[3] = 30000;
+}
+
+static int max_enemies, max_bullets, max_blasts;
+
+static const char *check_objects(void)
+{
+	const struct x2_level_data *lv = levels[level_no - 1];
+	int ship[4], box[4], i, j, n = 0;
+
+	frame_box(x2_ship_frames[x2_game.bank + X2_BANK_MAX], x2_game.ship_x, x2_game.ship_y, ship);
+	for (i = 0; i < X2_MAX_ENEMIES; i++)
+	{
+		const struct x2_enemy *e = &x2_game.enemies[i];
+		int x = (int)(e->x >> 16), y = (int)(e->y >> 16);
+
+		if (!e->active)
+			continue;
+		n++;
+		if (e->pc >= path_words[level_no - 1] || e->anim.frame >= X2_MAIN_FRAMES + lv->n_frames
+		    || e->head >= X2_MAX_ENEMIES || !x2_game.enemies[e->head].active)
+			return "an enemy points outside its tables";
+		if (x < -1500 || x > 1500 || y < -1500 || y > 1500)
+			return "an enemy flew far away";
+		frame_box(e->anim.frame, x, y, box);
+		if (box[2] >= ship[0] && box[0] <= ship[2] && box[3] >= ship[1] && box[1] <= ship[3])
+			return "an enemy is left touching the ship";
+		for (j = 0; j < X2_MAX_SHOTS; j++)
+			if (x2_game.shots[j].active && x2_game.shots[j].x >= box[0] && x2_game.shots[j].x <= box[2]
+			    && x2_game.shots[j].y >= box[1] && x2_game.shots[j].y <= box[3])
+				return "a shot is left inside an enemy";
+	}
+	if (n > max_enemies)
+		max_enemies = n;
+	for (i = n = 0; i < X2_MAX_BULLETS; i++)
+		if (x2_game.bullets[i].active)
+		{
+			int x = (int)(x2_game.bullets[i].x >> 16), y = (int)(x2_game.bullets[i].y >> 16);
+
+			n++;
+			if (x < 0 || x >= 320 || y < 0 || y >= 192 || x2_game.bullets[i].dir > 7)
+				return "a bullet left the play area";
+		}
+	if (n > max_bullets)
+		max_bullets = n;
+	for (i = n = 0; i < X2_MAX_BLASTS; i++)
+		if (x2_game.blasts[i].active)
+		{
+			n++;
+			if (x2_game.blasts[i].anim.frame >= X2_MAIN_FRAMES + lv->n_frames)
+				return "an explosion points outside the frame tables";
+		}
+	if (n > max_blasts)
+		max_blasts = n;
+	if (x2_game.energy <= 0 || x2_game.energy > X2_SHIP_ENERGY)
+		return "ship energy out of range";
+	return NULL;
+}
+
 static void run(const char *name, uint8_t (*input)(long tick), long ticks)
 {
 	long t, live = 0;
 	int min_x = 999, max_x = 0, i;
+	const char *why;
 
 	x2_game.crushed = 0;
 	x2_game.rewinds = 0;
+	x2_game.deaths = x2_game.waves_started = x2_game.spawned = x2_game.killed = 0;
+	x2_game.escaped = x2_game.dropped = 0;
+	max_enemies = max_bullets = max_blasts = 0;
 	game_start_level(level_no);
 	if (overlaps_pixels(x2_game.ship_x, x2_game.ship_y, x2_game.scroll_y))
 	{
@@ -115,6 +205,13 @@ static void run(const char *name, uint8_t (*input)(long tick), long ticks)
 				    || x2_game.shots[i].y >= 192)
 					failures++;            /* a live shot must be on the play area */
 			}
+		why = check_objects();
+		if (why)
+		{
+			if (failures < 5)
+				printf("FAIL %s: tick %ld: %s\n", name, t, why);
+			failures++;
+		}
 		if (x2_game.ship_x < min_x)
 			min_x = x2_game.ship_x;
 		if (x2_game.ship_x > max_x)
@@ -131,14 +228,23 @@ static void run(const char *name, uint8_t (*input)(long tick), long ticks)
 			failures++;
 		}
 	}
-	printf("%-11s %6ld ticks: ship (%3d,%3d) x range %3d..%3d scroll %4u rewinds %5u crushed %u shot-ticks %ld\n", name, ticks,
+	if (x2_game.dropped)
+	{
+		printf("FAIL %s: %u objects did not fit in the pools\n", name, x2_game.dropped);
+		failures++;
+	}
+	printf("%-11s %6ld ticks: ship (%3d,%3d) x %3d..%3d scroll %4u rewinds %5u crushed %u shot-ticks %ld\n", name, ticks,
 	       x2_game.ship_x, x2_game.ship_y, min_x, max_x, x2_game.scroll_y, x2_game.rewinds, x2_game.crushed, live);
+	printf("            lives %u, waves started %u, enemies %u (shot or rammed %u, flew off %u); most at once: %d enemies, %d bullets, %d explosions\n",
+	       x2_game.deaths + 1, x2_game.waves_started, x2_game.spawned, x2_game.killed, x2_game.escaped,
+	       max_enemies, max_bullets, max_blasts);
 }
 
 static uint8_t hold_left(long t) { (void)t; return X2_PAD_LEFT; }
 static uint8_t hold_right(long t) { (void)t; return X2_PAD_RIGHT; }
 static uint8_t hold_up(long t) { (void)t; return X2_PAD_UP; }
 static uint8_t idle(long t) { (void)t; return 0; }
+static uint8_t up_and_fire(long t) { return (uint8_t)(X2_PAD_UP | ((t & 1) ? X2_PAD_FIRE : 0)); }
 static uint8_t random_pad(long t)
 {
 	static uint8_t pad;
@@ -163,7 +269,8 @@ int main(int argc, char *argv[])
 	run("hold left", hold_left, 5000);
 	run("hold right", hold_right, 5000);
 	run("hold up", hold_up, 5000);
+	run("up + fire", up_and_fire, 5000);
 	run("random", random_pad, 200000);
-	printf(failures ? "FAILED: %ld bad ticks\n" : "OK: the ship never overlapped a solid pixel or left the play area\n", failures);
+	printf(failures ? "FAILED: %ld bad ticks\n" : "OK: no ship/scenery overlap, no shot or enemy contact left standing, pools and tables in range\n", failures);
 	return failures ? 1 : 0;
 }

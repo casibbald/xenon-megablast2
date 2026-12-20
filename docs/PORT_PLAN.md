@@ -14,7 +14,8 @@ Both are fed by `tools/export_assets.py` (after `tools/extract.py`):
 | `palette.clut` | F256K | 17 entries B,G,R,A: entry 0 transparent, 1-16 the ST palette |
 | `level_sprites.bin` + `.json` | F256K | sprite frames padded to 8/16/24/32-pixel cells, with hotspots and sizes |
 | `tiles.png`, `level_sprites.png` | Bevy | RGBA atlases (16 tiles per row; sprite cells on a 34-pixel pitch) |
-| `level.json`, `level_sprites.json` | Bevy | map as tile ids, masked-tile list, palette, frame rectangles and hotspots |
+| `level.json`, `level_sprites.json` | Bevy | map as tile ids, masked-tile list, palette, frame rectangles, hotspots and collision boxes |
+| `waves.json` | Bevy | wave triggers, wave definitions, animation tables and flight paths as plain lists |
 
 `assets/common/` holds the main program's sprites (player, shots, power-ups, HUD).
 The F256K tile data has been checked by rebuilding the level 1 and level 4 maps from
@@ -28,8 +29,9 @@ The F256K tile data has been checked by rebuilding the level 1 and level 4 maps 
 * **Hardware library**: `sdwfrost/f256lib-oscar64` (tile maps, sprites, CLUTs, kernel
   events, far memory, PSG/SID/OPL3/MIDI helpers).
 * **Assets**: placed at 24-bit addresses with `#pragma section/region/data` + `#embed`;
-  `tools/export_assets.py` generates `src/gen_levelN.h` with those blocks, the palette
-  and the sprite frame tables.
+  `tools/export_assets.py` generates `src/gen_levelN.h` with those blocks and the palette.
+  The portable tables go to `src/gen_common.h` (main program: sprite frames, sine table)
+  and `src/gen_dataN.h` (level: sprite frames, waves, definitions, animations, paths).
 * **Upload**: `FoenixRetro/FoenixMgr` over the USB debug port (`make upload PORT=...`,
   command line not tried yet). **Emulator**: `FoenixRetro/junior-emulator` (Windows, Mac,
   Linux; needs SDL2).
@@ -39,14 +41,17 @@ The F256K tile data has been checked by rebuilding the level 1 and level 4 maps 
 `make deps` clones all of these into `third_party/` (git-ignored); `make toolchain`
 builds oscar64; `make f256k` builds `build/xenon2.pgz`.
 
-Current state: `src/f256k_main.c` + `src/main.c` compile to a 238 KB PGZ (level 1 tiles
-at $010000, map at $028000, level sprites at $02C000, common sprites at $04C000, start
-address $0200). In the Foenijs web emulator
+Current state: `src/f256k_main.c` + `src/main.c` + `src/game.c` compile to a 257 KB PGZ
+(level 1 tiles at $010000, map at $028000, level sprites at $02C000, common sprites at
+$04C000, 32 KB of program and tables from $0280). In the Foenijs web emulator
 (https://www.white-flame.com/foenijs/, F256K model) it shows the level 1 map with the
 right colours, scrolls it at one pixel per tick (15 ticks a second), draws the player
-ship with its tilt frames, moves it with the original's speeds, rewinds it out of
-the walls and fires the standard twin shot. Keyboard and
-joystick input are untested, and it has not run on real hardware.
+ship with its tilt frames, moves it with the original's speeds, rewinds it out of the
+walls and fires the standard twin shot; the attack waves fly their paths, can be shot
+(explosion, score) and hurt the ship when they touch it. Sprite slots: ship 0, shots
+1-16, enemies 17-40, enemy bullets 41-52, explosions 53-60. Keyboard and joystick input
+are untested, there is no energy or score display yet, and it has not run on real
+hardware.
 
 Two f256lib-oscar64 helpers are avoided because they did not work in that emulator:
 `platformSetGraphicMode()` (its bit layout is shifted by one, so GRAPH stays off and the
@@ -84,9 +89,13 @@ three frames exceed one sprite cell). The tile-set field of a map entry is bit 8
 * The craft must never fly over walls, and must never pass through the plants and
   creatures. Background (walls and wall growths): done in `src/game.c` with the
   original's own mask rule, and checked by `make test` on all five level maps.
-  Creatures are objects; they get the original's bounding-box test once objects exist.
+  The plants on the walls are map tiles, so the same rule covers them.
   One deliberate difference from the original: it shows the ship overlapping scenery for
   a tick before rewinding it, the port finishes the rewind inside the tick.
+  Flying creatures: the original's box test. The ship cannot pass through one - touching
+  it destroys the creature and costs the ship energy - and `make test` checks after every
+  tick that no creature's box is left on the ship's and no shot is left inside a creature.
+  The original deals with one touching creature per tick; the port deals with all of them.
 
 ## Sharing logic between C and Rust
 
@@ -97,9 +106,11 @@ read the same data files and follow the same core as its reference.
 
 ## Order of work
 
-1. Decode object / attack-wave tables and animation tables (names for the sprite frames).
-2. Annotate the main loop and object dispatch in `main_00400.lst`.
-3. Run the level viewer on the F256K and fix what the hardware shows.
-4. Portable core: player, shots, enemies, collisions, power-ups, shop.
+1. Done: attack-wave, animation and flight-path tables; player, shots, wave enemies,
+   bullets, explosions and their collisions in the portable core.
+2. Next in the core: fixed creatures, the wave types that use level routines, capsules
+   and power-ups, bonus bubbles, losing a life, energy and score display, bosses, shop.
+3. Run it on the real F256K and fix what the hardware shows.
+4. Levels 2-5 as separate builds or loaded from the SD card.
 5. Bevy front end on the same data.
 6. Music (needs the YM driver decoded or run under emulation).

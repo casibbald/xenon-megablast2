@@ -10,5 +10,5 @@ build/
 *.prg
 *.d64
 third_party/
-src/gen_level*.h
+src/gen_*.h
 .idea/

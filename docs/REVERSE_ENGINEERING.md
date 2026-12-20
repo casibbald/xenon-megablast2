@@ -231,19 +231,54 @@ sheets are in memory order and mostly unnamed.
 * Object records also carry a **hit routine at `$0A`**; `$615A` jumps to it with the
   damage in D0.
 * The main program exposes its routines to the level modules through a jump table at
-  `$E66` (`$E66` allocate object, `$E72` start a wave, `$EA2` draw sprite, `$EAE` animate,
-  `$EC6` damage player, `$EDE` hit object, `$EE4` box overlap, ...).
-* `$3DC2` scans two trigger tables every tick; an entry fires when the scroll passes its
-  position. Entries are 14 bytes: scroll position, type, then five parameter words.
+  `$E1E` onwards (`$E1E` standard enemy update, `$E24` draw, `$E2A` / `$E30` hit routines,
+  `$E36` "stay on the first part", `$E3C` / `$E42` animation loop / end, `$E66` allocate
+  object, `$E72` start a wave, `$EC6` damage player, `$EDE` hit object, `$EE4` box
+  overlap, ...).
+* **Triggers** (`$3DC2`): two tables of 14-byte entries, scanned whole every tick. An
+  entry fires when the scroll position passes it for the first time (`$CD2` remembers
+  the lowest position seen, so scrolling back never repeats a wave). Words: scroll
+  position, type, count, flight-path number (from 1), spacing, fire rate, speed.
   Level 1 has 113 wave entries (types 0-10) and 51 fixed-creature entries (types 0-4).
-* For a wave the level hook loads a 26-byte **wave definition** and jumps to `$3B18`,
-  which creates `count` objects in list `$B4C`. Definition: object type, word copied to
-  `$42`, update / draw / hit routine pointers, animation table pointer, the damage-size
-  byte (`$35`) and an optional child definition. Entry parameters: count, flight-path
-  number (index into the table at header `$30`), spacing or start delay, two more words
-  stored at `$5E` and `$54`.
-* Not decoded yet: the standard enemy update routine and its flight-path script format,
-  so no enemies are in the port yet.
+* **Wave definitions**: the level's hook indexes a table of stubs
+  `lea <definition>,a2 / jmp $E72.w`. A definition is 24 bytes per part, parts follow
+  each other until a zero word: object type, score, update / draw / hit routine, pointer
+  to the animation table, a word, the "big" byte (`$35`) and the "has parts" byte
+  (`$34`). Type 0 uses a definition in the main program (`$3ADA`): a capsule that holds
+  the power-up named by the entry's speed word.
+* **Spawner** (`$3B18`): creates `count` objects in list `$B4C`. Spacing below 100 puts
+  them one behind the other (each starts that many path steps later); 100 + n puts them
+  side by side, n pixels apart. Hit points come from `$424` (small) or `$426` (big),
+  which the level's init code sets to the round counter `$E18` times a constant
+  (level 1: 1 and 2).
+* **Animation tables**: entries of frame pointer + ticks, closed by a zero long and a
+  routine: `$34EA` restarts at the pointer that follows, `$34FA` retires the object. A
+  tick count of 0 holds the frame for ever (`$34C2`).
+* **Flight paths** (`$9ACA`): word scripts, pointer table at header `$30`. Each tick an
+  object takes `speed` steps. Commands: `0` end (the object leaves); `2` curve - start
+  angle, turn per step in 1/256, change of turn per step, number of steps; `4` wait n
+  steps; `6` jump to one of eight offsets at random; `8` jump; `$A` start position x, y
+  (read by the spawner). One step moves one pixel: x += cos, y += sin from the table at
+  `$9C80` (amplitude 64, 256 steps per turn, angle `$40` = straight down). Positions are
+  16.16 screen coordinates. Checked by tracing all 87 level 1 paths: every one that
+  ends does so off screen, and they draw as smooth loops and arcs.
+* **Shooting** (`$9A48`): the fire-rate byte is added to an accumulator every tick, each
+  overflow is a bullet (`$39FE`, routine `$4180`, sprite from header `$28`): rates of
+  100 + n aim at the ship in one of eight directions (`$39A4`), plain n picks a direction
+  at random. Bullets fly at 6 pixels a tick, drift with the scroll, cost 4 energy.
+* **Hits**: `$6240` (one part) flashes the object, subtracts the damage from its hit
+  points and at zero spawns an explosion (`$3A5E`, small `$2EFE` or big `$2F2A`) at the
+  centre of the sprite, adds the score and retires it; `$6160` does the same for every
+  part of a multi-part object, with the hit points kept on the first part. A shot does
+  `$7AF4` (1) + the gun's power level. When every object of a wave has been destroyed a
+  bonus bubble appears (table `$43C`) - not ported yet.
+* **Ship against enemies** (`$6734`, `$38C4`, `$28B8`): the ship's box against each
+  enemy's box (the four words in front of a sprite frame, placed by `$3D58`). Touching
+  costs 8 energy, 16 for a big enemy, out of `$27` (39), and hits the enemy with `$7F`.
+* Not decoded yet: the fixed creatures (they are drawn by writing tiles into the map,
+  with code in each level module), level routines used by a few wave types (level 3
+  types 3 and 4, level 5 type 7), what a capsule releases, the bonus bubbles, and what
+  happens when the ship runs out of energy (`$6536`).
 
 ### Collision
 

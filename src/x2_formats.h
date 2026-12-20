@@ -3,6 +3,8 @@
 #ifndef X2_FORMATS_H
 #define X2_FORMATS_H
 
+#include <stdint.h>
+
 #define X2_MAP_COLUMNS   20      /* tiles per map row (20 x 16 = 320 pixels) */
 #define X2_MAP_ROWS      300     /* rows per level; play starts at the last row */
 #define X2_TILE_SIZE     16
@@ -24,14 +26,69 @@ struct x2_sprite_header
 	int height_minus_1;
 };
 
-/* One entry of the generated frame tables (gen_levelN.h): where the converted sprite
- * cell sits in its sprite block and how it is placed. */
+/* One entry of the generated frame tables (gen_common.h, gen_dataN.h): where the
+ * converted sprite cell sits in its sprite block, how it is placed, and its collision
+ * box (the four words in front of a frame in the original, relative to its corner). */
 struct x2_frame
 {
-	unsigned long offset;    /* byte offset of the cell inside the sprite block */
-	unsigned char cell;      /* 8, 16, 24 or 32; 0 = larger than one hardware sprite */
-	int hot_x, hot_y;
-	unsigned char width, height;
+	uint32_t offset;         /* byte offset of the cell inside the sprite block */
+	uint8_t  cell;           /* 8, 16, 24 or 32; 0 = larger than one hardware sprite */
+	int16_t  hot_x, hot_y;
+	uint8_t  width, height;
+	uint8_t  box_x, box_y, box_w, box_h;
+};
+
+/* Wave trigger: starts when the scroll position first passes `scroll`. */
+struct x2_wave
+{
+	uint16_t scroll;
+	uint8_t  type;           /* index into the definitions; 0 = power-up capsule */
+	uint8_t  count;          /* objects in the wave */
+	uint8_t  path;           /* flight path, counted from 1 */
+	uint8_t  spacing;        /* < 100: path steps between objects; else 100 + pixels between them */
+	uint8_t  fire;           /* 0 = never; n = shots at random; 100 + n = aimed at the ship */
+	uint8_t  speed;          /* path steps per tick (for a capsule: which power-up it holds) */
+};
+
+#define X2_DEF_BIG          0x01u   /* takes the big-enemy hit points, costs 16 energy to touch */
+#define X2_DEF_PARTS        0x02u   /* several sprites that live and die together */
+#define X2_DEF_FOLLOW       0x04u   /* this part stays on the first part instead of flying a path */
+#define X2_DEF_CAPSULE      0x08u
+#define X2_DEF_UNSUPPORTED  0x80u   /* uses a routine of its level that is not ported yet */
+#define X2_NO_DEF           0xffu
+
+struct x2_wave_def
+{
+	uint16_t score;
+	uint16_t anim;           /* index of its animation in the level's table */
+	uint8_t  flags;
+	uint8_t  next;           /* definition of the next part, X2_NO_DEF = none */
+};
+
+/* Animation table: pairs of words (frame, ticks), closed by one of these in the frame
+ * word; for a loop the second word is the entry to continue at. */
+#define X2_ANIM_LOOP  0xffffu
+#define X2_ANIM_END   0xfffeu       /* the object retires */
+#define X2_ANIM_HOLD  0xfffdu
+
+/* Flight-path commands (16-bit words, operands follow). */
+#define X2_PATH_END    0
+#define X2_PATH_CURVE  2    /* angle, turn per step (1/256), change of turn per step, steps */
+#define X2_PATH_WAIT   4    /* steps */
+#define X2_PATH_RANDOM 6    /* eight targets, negative = not used */
+#define X2_PATH_JUMP   8    /* target */
+#define X2_PATH_START  10   /* x, y */
+
+struct x2_level_data
+{
+	const struct x2_frame *frames;   uint16_t n_frames;      /* frame ids continue after the main program's */
+	const struct x2_wave *waves;     uint16_t n_waves;
+	const struct x2_wave_def *defs;  uint8_t n_types;
+	const uint16_t *anims;
+	const int16_t *paths;  const uint16_t *path_start;  uint8_t n_paths;
+	uint16_t explosion_small, explosion_big;                 /* animations */
+	uint16_t bullet_frame;
+	uint8_t  energy_small, energy_big;                       /* hit points in the first round */
 };
 
 #endif

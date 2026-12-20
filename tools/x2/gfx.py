@@ -132,7 +132,16 @@ def sprite_frame(d, o):
             keep = chunky((m,), 1)
             row += [None if keep[x] else ci[x] for x in range(16)]
         rows.append(row)
-    return dict(offset=o, hot=(xo, yo), width=w, height=h, size=size, rows=rows)
+    return dict(offset=o, hot=(xo, yo), width=w, height=h, size=size, rows=rows, box=frame_box(d, o))
+
+
+def frame_box(d, o):
+    """The four words in front of a sprite frame: x, y, width, height of its collision
+    box relative to the frame's top-left corner ($3D58).  Zeros if they are not a box."""
+    if o < 8:
+        return (0, 0, 0, 0)
+    bx, by, bw, bh = struct.unpack_from(">4h", d, o - 8)
+    return (bx, by, bw, bh) if 0 <= bx < 128 and 0 <= by < 128 and 0 < bw < 256 and 0 < bh < 256 else (0, 0, 0, 0)
 
 
 def shot_frame(d, o):
@@ -148,7 +157,7 @@ def shot_frame(d, o):
         p0, p1 = struct.unpack_from(">2H", d, o + off + y * 4)
         ci = chunky((p0, p1), 2)
         rows.append([None if c == 0 else 4 + c for c in ci])
-    return dict(offset=o, hot=(xo, yo), width=16, height=rm1 + 1, size=0, rows=rows)
+    return dict(offset=o, hot=(xo, yo), width=16, height=rm1 + 1, size=0, rows=rows, box=(0, 0, 0, 0))
 
 
 def scan_sprites(d, start=0, end=None):
