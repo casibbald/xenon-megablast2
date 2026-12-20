@@ -99,32 +99,53 @@ past it (the machine resets instead of starting). The program no longer reaches 
 `tools/pgz_split.py` still cuts such a segment in two if it ever does, and `make f256k`
 runs it.
 
-### Cartridges
+### SD card and the RAM cartridge
 
-The F256K's expansion cartridge is flash at MMU blocks `$80`-`$9F` (256 KB). The kernel
-starts the first block there that begins with a program header (`$F2 $56`, size in 8 KB
-blocks, the slot to map it to, start address, name - `F256_MicroKernel/docs/README.md`),
-ahead of anything in on-board flash. What this port already does that suits a cartridge:
+What the documentation says (FoenixRetro `Documentation/f256`, `F256_MicroKernel/docs`,
+the F256 reference manual) and what was tried:
 
-* The table blocks are read-only and are reached through an MMU slot, so on a cartridge
-  they can be read in place: map the cartridge block instead of the RAM block. Only the
-  two block numbers in the generated header change.
-* Nothing the game writes lives in a table: the level map (which the fixed creatures and
-  the end creature change) is separate and in RAM.
+* **Programs come from the SD card by being loaded into RAM.** The kernel only starts a
+  program that is in memory; `pexec` (`/- xenon2.pgz`) is the firmware program that reads
+  a PGZ from the card into RAM and starts it. That is how the game already runs in the
+  emulator.
+* **A running program can read files from the card** through the kernel (`File.Open`,
+  `File.Read`, ...; the SD card is drive 0, FAT32; reads block and may return fewer
+  bytes than asked for). f256lib wraps these (`fileOpen` needs a heap - the game has
+  none - so the game will call the kernel itself or be given a small heap). Tried:
+  `make probe` builds `tests/f256k_probe.c`, which read all 313,264 bytes of
+  `xenon2.pgz` from the card in Foenijs.
+* **The cartridge is 256 KB of RAM at MMU blocks `$80`-`$9F`.** The program reaches it by
+  mapping blocks into its slots; the video chip cannot ("TinyVicky cannot access the
+  data in the flash or in any expansion RAM", reference manual ch. 1), so tiles, maps
+  and sprites have to stay in the 512 KB of system RAM.
+* When it starts or is reset, the kernel looks through the expansion blocks for one that
+  begins `$F2 $56` and runs it as a program. Nothing the game keeps there may start with
+  those two bytes.
 
-What a cartridge build still needs:
+What that gives the port:
 
-* The video data has to be in RAM for the display (assumed: Vicky's tile, map and sprite
-  addresses are RAM addresses; not yet checked against a cartridge), and level 1 alone
-  is 268 KB of it
-  (tiles 82, map 12, level sprites 40, main sprites 134) - more than the cartridge
-  holds. It has to be packed and unpacked into RAM by a loader; the original packs its
-  levels too (LZHUF, `docs/REVERSE_ENGINEERING.md`).
-* The program itself: either a small loader in the first cartridge block that copies
-  the 29 KB program down to RAM and starts it, or the code linked to run from cartridge
-  blocks with its variables in RAM. The first is the smaller step from a PGZ.
-* An image builder that lays out the header block, loader, program, table blocks and
-  packed data, and writes the block numbers the program is built with.
+* One level per PGZ becomes the program plus one set of files per level on the card
+  (tiles, map, level sprites, the level's table blocks), read into place when a level
+  starts. This is the way to the next level, and it takes the 268 KB of video data out
+  of the PGZ.
+* The table blocks are read-only and are reached through an MMU slot, and their
+  contents do not depend on which block they are in. With a cartridge they can live in
+  `$80`-`$9F`: there is room for every level's tables at once and for the third set
+  level 4 needs, without moving sprite data. Only the block numbers given to
+  `plat_tables()` change, and the program has to read the blocks in from the card
+  (whether `pexec` will load a PGZ segment there has not been checked).
+* The game should use a cartridge when it finds one and not need it: level 1 fits
+  without.
+
+Emulators:
+
+| | SD card | RAM cartridge |
+| --- | --- | --- |
+| Foenijs | Yes: card images, `pexec` and file reads by the program work | No: blocks `$80`-`$9F` can be read but writes are refused (`js/memory.js`; the probe finds 0 of 32 blocks writable) |
+| junior-emulator | None found in its source | No: it has 1 MB, RAM and flash only |
+
+So anything that uses the cartridge can only be tried on the real machine; the probe is
+the first thing to run there.
 
 Things in the toolchain that did not work and are avoided:
 

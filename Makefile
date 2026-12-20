@@ -7,7 +7,7 @@ OSCAR64 ?= third_party/oscar64/bin/oscar64
 F256LIB ?= third_party/f256lib-oscar64/f256lib
 PGZ     := build/xenon2.pgz
 
-.PHONY: deps toolchain extract assets f256k upload check test
+.PHONY: deps toolchain extract assets f256k probe upload check test
 deps:
 	scripts/deps.sh
 
@@ -25,6 +25,13 @@ $(PGZ): src/f256k_main.c src/main.c src/game.c src/game.h src/platform.h src/x2_
 	mkdir -p build
 	$(OSCAR64) -tm=f256k -n -i=$(F256LIB) -o=build/xenon2.raw.pgz $<
 	python3 tools/pgz_split.py build/xenon2.raw.pgz $@
+
+# A small program that reports whether it can read the SD card and write to a RAM cartridge.
+probe: build/probe.pgz
+build/probe.pgz: tests/f256k_probe.c
+	mkdir -p build
+	$(OSCAR64) -tm=f256k -n -i=$(F256LIB) -o=build/probe.raw.pgz $<
+	python3 tools/pgz_split.py build/probe.raw.pgz $@
 
 upload: $(PGZ)
 	python3 third_party/FoenixMgr/FoenixMgr/fnxmgr.py --port $(PORT) --run-pgz $(PGZ)
