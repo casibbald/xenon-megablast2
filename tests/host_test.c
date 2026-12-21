@@ -975,6 +975,40 @@ static int object_weapons(void)
 	if (near->active || !turns || t < 20)
 		bad |= 0x400;                              /* three hits of 1 destroy it, and not before they have flown there */
 
+	if (levels[level_no - 1]->snake)               /* in the arena they go after the worms' parts */
+	{
+		const struct x2_level_data *lv = levels[level_no - 1];
+		unsigned scroll = (unsigned)(lv->arena_top + lv->arena_bottom) / 2;
+		int seeking = 0, gone = 0;
+
+		for (x = 296; x >= 24 && overlaps_pixels(x, X2_SHIP_START_Y, scroll); x -= 8)
+			;
+		fresh();
+		game_resume_at((int16_t)x, (uint16_t)scroll);
+		x2_game.resumed = 0;
+		game_shop_buy(X2_ITEM_HOMING);
+		before = (uint16_t)x2_game.killed;
+		for (t = 0; t < 400; t++)
+		{
+			for (i = 0; i < X2_MAX_ENEMIES; i++)
+				x2_game.enemies[i].active = 0;
+			x2_game.energy = X2_SHIP_ENERGY;
+			game_tick(X2_PAD_FIRE);
+			for (i = 0; i < X2_MAX_SHOTS; i++)
+				if (x2_game.shots[i].active && x2_game.shots[i].kind != X2_SHOT_HOMING)
+					x2_game.shots[i].active = 0;       /* only the missiles are left to do damage */
+				else if (x2_game.shots[i].active && x2_game.shots[i].count <= 0)
+				{
+					if (x2_game.shots[i].aim > X2_MAX_ENEMIES)
+						seeking++;
+					else if (x2_game.shots[i].aim)
+						gone++;                        /* after something that is not a worm */
+				}
+		}
+		if (x < 24 || !seeking || gone || (uint16_t)x2_game.killed == before)
+			bad |= 0x40000;
+	}
+
 	/* the mine layer ($58E2, $4BAC) */
 	fresh();
 	game_shop_buy(X2_ITEM_REAR_SHOT);

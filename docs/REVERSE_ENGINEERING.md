@@ -368,8 +368,10 @@ sheets are in memory order and mostly unnamed.
   free; weapon `$5F0C`, object `$4210`): on a volley, if none is in flight and 19
   ticks have passed, four leave the ship in directions 7, 5, 3 and 1 (0 = up,
   clockwise; steps at `$4340`/`$4330`: 5 straight, 4 and 4 diagonally). Each flies 5
-  ticks, hangs for 8, then takes a target (`$2C68`: one of the objects on screen, at
-  random) and every third tick turns one eighth towards it (`$39A4`). It is a point
+  ticks, hangs for 8, then takes a target (`$2C68`: one of the objects of the enemy
+  list `$B4C` whose box is on screen, at random - the arena worms' parts and the end
+  creature's arm are objects of that list too) and every third tick turns one eighth
+  towards the top left of its box (`$39A4`). It is a point
   (`$3950`), does 1 damage (`$7AEA`) and is used up; off the screen it is dropped;
   with nothing to go after it bursts. Pictures: for each direction one for the first
   ten ticks, then two in turn (`$3102` + 30 x direction).

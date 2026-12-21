@@ -2490,22 +2490,84 @@ static void move_mine(struct x2_shot *s, uint8_t held)
 	}
 }
 
-static uint8_t homing_target(const struct x2_enemy *e)     /* $4256: a creature that is on the screen */
+/* What a homing missile may go after, as the number it keeps in `aim`: 1.. the
+ * creatures of the pool, then the parts of the arena worms, the parts of the end
+ * creature's arm and the end creature itself - in the original these are all objects
+ * of the one list it picks from ($2C68).  Gives the top left of the thing's box if it
+ * is there and on the screen ($4256). */
+#define HOMING_WORMS  (X2_MAX_ENEMIES + 1)
+#define HOMING_ARM    (HOMING_WORMS + X2_SNAKES * X2_SNAKE_PARTS)
+#define HOMING_BODY   (HOMING_ARM + X2_BOSS_ARM)
+
+static uint8_t homing_at(uint8_t what, int16_t *x, int16_t *y)
 {
-	return e->active && !(e->flags & (X2_DEF_PICKUP | X2_DEF_PASSIVE)) && e->x2 >= 0 && e->x1 < 320 && e->y2 >= 0 && e->y1 < 192;
+	const struct x2_enemy *e;
+	const struct x2_snake *w;
+	const struct x2_boss *b = &x2_game.boss;
+	const struct x2_frame *f;
+	int16_t box[4];
+	uint8_t k;
+
+	if (what < HOMING_WORMS)
+	{
+		e = &x2_game.enemies[what - 1];
+		if (!e->active || (e->flags & (X2_DEF_PICKUP | X2_DEF_PASSIVE)))
+			return 0;
+		box[0] = e->x1;
+		box[1] = e->y1;
+		box[2] = e->x2;
+		box[3] = e->y2;
+	}
+	else if (what < HOMING_ARM)
+	{
+		k = what - HOMING_WORMS;
+		w = &x2_game.snakes[k / X2_SNAKE_PARTS];
+		k %= X2_SNAKE_PARTS;
+		if (!w->active || !level_data->snake || k >= level_data->snake->parts || !(w->alive & (1u << k)) || w->age <= k)
+			return 0;
+		snake_box(w, k, box);
+	}
+	else
+	{
+		if (b->state != X2_BOSS_AWAKE || b->count == 0)
+			return 0;
+		if (what == HOMING_BODY)
+		{
+			box[0] = X2_BOSS_BOX_X1;
+			box[1] = b->y - (int16_t)x2_game.scroll_y + X2_BOSS_BOX_Y1;
+			box[2] = X2_BOSS_BOX_X2;
+			box[3] = box[1] + X2_BOSS_BOX_Y2 - X2_BOSS_BOX_Y1;
+		}
+		else
+		{
+			if (!b->reach)
+				return 0;
+			k = what - HOMING_ARM;
+			f = game_frame(k == X2_BOSS_ARM - 1 ? level_data->boss->head_frames[b->head_dir] : level_data->boss->part_frame);
+			box[0] = b->px[k] + f->box_x - f->hot_x;
+			box[1] = b->py[k] + f->box_y - f->hot_y;
+			box[2] = box[0] + f->box_w - 1;
+			box[3] = box[1] + f->box_h - 1;
+		}
+	}
+	if (box[2] < 0 || box[0] >= 320 || box[3] < 0 || box[1] >= 192)
+		return 0;
+	*x = box[0];
+	*y = box[1];
+	return 1;
 }
 
 static const int8_t homing_dx[8] = {0, 4, 5, 4, 0, -4, -5, -4};    /* $4340 */
 static const int8_t homing_dy[8] = {-5, -4, 0, 4, 5, 4, 0, -4};    /* $4330 */
 
 /* $4210: five ticks out the way it was launched, eight ticks where that got it, then
- * after a creature picked at random ($2C68): every third tick it turns one eighth
+ * after something picked at random ($2C68): every third tick it turns one eighth
  * towards it.  With nothing to go after it bursts.  Returns 0 when it is gone or has
  * no place to test. */
 static uint8_t move_homing(struct x2_shot *s)
 {
-	const struct x2_enemy *e;
 	uint8_t j, n = 0;
+	int16_t x, y;
 	int8_t d;
 
 	if (++s->age == 0)
@@ -2518,24 +2580,22 @@ static uint8_t move_homing(struct x2_shot *s)
 	}
 	else
 	{
-		if (!s->aim || !homing_target(&x2_game.enemies[s->aim - 1]))
+		if (!s->aim || !homing_at(s->aim, &x, &y))
 		{
-			for (j = 0; j < X2_MAX_ENEMIES; j++)
-				n += homing_target(&x2_game.enemies[j]);
-			if (!n)
+			s->aim = 0;
+			for (j = 1; j <= HOMING_BODY; j++)         /* each one there is as likely as the next */
+				if (homing_at(j, &x, &y) && random_below(++n) == 0)
+					s->aim = j;
+			if (!s->aim)
 			{
 				go_off(s, 1, 0, 1, 0);
 				return 0;
 			}
-			n = (uint8_t)random_below(n);
-			for (j = 0; !homing_target(&x2_game.enemies[j]) || n--; j++)
-				;
-			s->aim = j + 1;
+			homing_at(s->aim, &x, &y);
 		}
 		if (s->count == 0 || ++s->count == 0)
 		{
-			e = &x2_game.enemies[s->aim - 1];
-			d = (int8_t)(aim(e->x1 + 2 - s->x, e->y1 + 2 - s->y) - s->dir);
+			d = (int8_t)(aim(x + 2 - s->x, y + 2 - s->y) - s->dir);
 			if (d)
 			{
 				s->dir = (s->dir + ((d & 7) < 4 ? 1 : 7)) & 7;

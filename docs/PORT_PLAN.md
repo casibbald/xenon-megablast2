@@ -67,7 +67,7 @@ I/O and $E000-$FFFF the kernel. The port uses them like this:
 
 | Slot | Addresses | Holds |
 | --- | --- | --- |
-| 0-4 | $0280-$9FFF | The program: code, the small tables, variables, a 512-byte stack (40 KB; about 2.2 KB free with the whole of level 1, the calls into the front end and the weapons in) |
+| 0-4 | $0280-$9FFF | The program: code, the small tables, variables, a 512-byte stack (40 KB; about 1.7 KB free with the whole of level 1, the calls into the front end and the weapons in) |
 | 5 | $A000-$BFFF | A window on the big read-only tables, one 8 KB block at a time - or on the front end, which is code and tables in RAM block 5 (7.0 KB of 8.2) |
 | 7 | $E000-$FFFF | The kernel; f256lib maps other memory here, with interrupts off, for its far pokes |
 
@@ -422,11 +422,16 @@ picture the front end uses.
   as many held back as the creatures and bullets need, so those are never left out.
 * **Where the port departs from the original, knowingly**: after a lost life the fire
   period is set from the refitted weapons in the order of the places (the original
-  refits from a list whose order is not decoded); a homing missile picks among the
-  creatures in the port's enemy pool, which the arena worms and the end creature are
-  not part of, so against those it finds nothing and bursts; the area hit takes
-  creatures in pool order, not in the order of the original's list.
-* **Room left**: the main region has about 2.2 KB free after these weapons. The seven
+  refits from a list whose order is not decoded); the area hit takes creatures in
+  pool order, not in the order of the original's list.
+* **What a homing missile goes after** (`homing_at`): the creatures of the pool, the
+  parts of the arena worms, the parts of the end creature's arm and the end creature
+  itself - in the original all of these are objects of the one list `$2C68` picks
+  from. The first version only knew the pool, so in the arena the missiles flew out,
+  waited and burst. Where a level's own creatures are not ported yet (levels 2 to 5)
+  there is still often nothing on the screen for them, and they burst as the
+  original's do with nothing to go after.
+* **Room left**: the main region has about 1.7 KB free after these weapons. The seven
   that remain will not fit there; they need a code block of their own, switched in
   like the shop's.
 * A frame is one of the game's ticks (four display frames; the original's three at 50
