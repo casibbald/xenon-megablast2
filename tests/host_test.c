@@ -1067,6 +1067,46 @@ static int object_weapons(void)
 	return bad;
 }
 
+/* $2ABA: a tick moves star n down by the scroll's pixels times (384 + 8n) / 384 lines,
+ * round the play area's 192; scrolling back moves it up again. */
+static int stars(void)
+{
+	int n, t, bad = 0, seen = 0;
+	uint8_t start[X2_GAME_STARS];
+
+	x2_game.random = 0;                            /* as when the program has just started */
+	game_start_level(level_no);
+	for (n = 0; n < X2_GAME_STARS; n++)
+	{
+		seen |= x2_game.stars[n].x > 160 ? 0x100 : 0x200;
+		if (x2_game.stars[n].x >= 320 || x2_game.stars[n].y >= 192 || x2_game.stars[n].frac)
+			bad = 1;
+		start[n] = x2_game.stars[n].y;
+		seen |= 1 << (x2_game.stars[n].y & 7);
+	}
+	if (seen != 0x3ff)                             /* they are spread over the lines and both halves of the screen */
+		bad = 1;
+	x2_game.scroll_delta = 1;
+	for (t = 0; t < 384; t++)
+		game_move_stars();
+	for (n = 0; n < X2_GAME_STARS; n++)
+		if (x2_game.stars[n].y != (start[n] + 384 + 8 * n) % 192 || x2_game.stars[n].frac)
+			bad = 1;
+	x2_game.scroll_delta = -3;
+	for (t = 0; t < 128; t++)
+		game_move_stars();
+	for (n = 0; n < X2_GAME_STARS; n++)
+		if (x2_game.stars[n].y != start[n] || x2_game.stars[n].frac)
+			bad = 1;
+	x2_game.scroll_delta = 300;                    /* the jump at the half-way line leaves them alone */
+	game_move_stars();
+	for (n = 0; n < X2_GAME_STARS; n++)
+		if (x2_game.stars[n].y != start[n])
+			bad = 1;
+	x2_game.scroll_delta = 0;
+	return bad;
+}
+
 static void fire_and_shop(void)
 {
 	const struct x2_level_data *lv = levels[level_no - 1];
@@ -1121,6 +1161,8 @@ static void fire_and_shop(void)
 	bad |= weapons();
 	if (!bad)
 		bad = object_weapons() << 8;
+	if (!bad)
+		bad = stars() << 27;
 	x2_game.energy = 0;
 	game_tick(0);
 	for (t = 0; t < 400 && !x2_game.resumed; t++)

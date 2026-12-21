@@ -53,6 +53,7 @@
 #define X2_SHOT_HOMING     4     /* $4210: turns towards a creature */
 #define X2_SHOT_MINE       5     /* $4BAC: lies where it was laid until fire is let go */
 #define X2_MINES_MAX       10    /* $43A */
+#define X2_GAME_STARS      48    /* $7F10: the stars behind the scenery */
 #define X2_TRACKED_WAVES   8
 #define X2_SNAKES          5     /* $5004C: worms in the arena at once */
 #define X2_SNAKE_CELLS     16
@@ -134,6 +135,13 @@ struct x2_shot
 	int8_t   count;           /* $28: a bomb's rise and fuse, a homing missile's timer, a mine's fuse */
 	uint8_t  dir;             /* $2A: a homing missile's direction, 0 = up, clockwise; a mine's first picture */
 	uint8_t  aim;             /* $30: the creature a homing missile is after, + 1; a mine's level ($42) */
+};
+
+struct x2_star                /* $3D1DC: a place, and how far it is on the way to the next line (384ths) */
+{
+	uint16_t x;
+	uint8_t  y;
+	uint16_t frac;
 };
 
 struct x2_wave_track          /* $43C: a wave whose objects are all destroyed leaves a credit bubble */
@@ -250,6 +258,7 @@ struct x2_game_state
 	uint16_t price_limit;     /* $9FA: the dearest thing the next shop sells */
 	uint8_t  advice[2];       /* how often advice was bought in this level's shops: half-way, at the end ($CF2, $CFE) */
 	struct x2_shot shots[X2_MAX_SHOTS];
+	struct x2_star stars[X2_GAME_STARS];
 	int16_t  scroll_delta;    /* $CD8: pixels the level moved this tick */
 	uint16_t wave_mark;       /* $CD2: lowest scroll position the wave triggers have seen */
 	uint16_t fixed_mark;      /* $CD4: the same for the fixed creatures */
@@ -309,6 +318,7 @@ void    game_shop_sell(uint8_t slot);
 uint8_t game_shop_room(uint8_t item);                /* $11024: 1 if the ship can take it */
 void    game_shop_buy(uint8_t item);                 /* $10E2E */
 void    game_shop_done(void);                        /* $3DA2: what the ship has now is what it restarts with */
+void    game_move_stars(void);                       /* $2B1A: once a tick, after game_tick() */
 uint8_t game_ship_hits_background(int16_t x, int16_t y);
 const struct x2_frame *game_frame(uint16_t frame);        /* main program frames first, then the level's */
 uint16_t game_main_frames(void);

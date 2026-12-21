@@ -77,8 +77,8 @@ WHAT SHOULD HAPPEN
    4. A menu: one player, two players, music.  Up and down move; space on
       ONE PLAYER starts.  (Two players and music are not in yet.)
    5. "LOADING LEVEL 1", then "GET READY PLAYER 1".  Space starts the level.
-   6. Level 1: the scenery scrolls down, creatures fly in waves, growths on the
-      walls shoot.  A panel at the bottom shows energy, score, cash and lives.
+   6. Level 1: the scenery scrolls down over a field of stars, creatures fly in
+      waves, growths on the walls shoot.  A panel at the bottom shows energy, score, cash and lives.
       Shot capsules leave things to collect; a whole wave shot down leaves a
       credit bubble.
    7. Part of the way up: an open space where worms come out of holes in the
@@ -101,7 +101,6 @@ WHAT SHOULD HAPPEN
 KNOWN GAPS - no need to report these
 
   * No sound or music at all.
-  * No stars behind the scenery during play.
   * One player only.
   * The shop says "THAT ITEM IS OUT OF STOCK" for a few items.
 

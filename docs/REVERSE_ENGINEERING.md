@@ -123,7 +123,12 @@ Only about 2.7 KB is code; the rest is graphics and sample data.
 * VBL handler `$294E` (alternate `$2924` during disk access), keyboard ACIA `$FC2`.
 * Game speed: one logic frame per 3 VBLs at 50 Hz, per 4 at 60 Hz (`$410`).
 * Two screens: `$3D800` and `$45F00`; line offset table at `$3D41C`.
-* 48 parallax stars in 4 layers (`$2ABA`/`$2B1A`), drawn only where the screen is empty.
+* 48 stars (`$3D1DC`, six bytes each: screen offset, pixel mask, a fraction), placed at
+  random when a game starts (`$7F0A`). Each tick (`$2ABA`, called with the pixels the
+  level scrolled, `$CD8`) star n moves down by that many times (384 + 8n) / 384 lines
+  (table `$2A98` holds 384 x the scroll), so the first keeps pace with the scenery and
+  the last is nearly twice as fast; they wrap round the 192 lines. `$2B1A` draws them
+  only where all four planes are empty, twelve each in colours 4, 5, 6 and 7.
 * Music/effects driver: init `$2CF42` (D0 = tune), play `$2CF50` (once per VBL),
   effect `$2CF7A` (D0 = effect, D1 = channel). Driver and data run to `$32D5C`.
 * Disk routine `$9824` (D0 = stream sector, D1 = count, A0 = buffer). Stream sectors

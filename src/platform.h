@@ -29,6 +29,7 @@ void    plat_set_scroll(uint16_t scroll_y);      /* map pixel row shown at the t
 void    plat_show_sprite(uint8_t slot, uint16_t frame, int16_t x, int16_t y);
 void    plat_flash_sprite(uint8_t slot, uint16_t frame, int16_t x, int16_t y);   /* the same, as a shape in one colour */
 void    plat_hide_sprite(uint8_t slot);
+void    plat_star(uint16_t x, uint8_t was, uint8_t y, uint8_t colour);   /* behind everything: the dot at (x, was) goes, one at (x, y) is lit */
 #define X2_FLASH_COLOUR 7     /* $1594: what was hit is drawn for one tick with planes 0-2 set, plane 3 clear */
 
 /* The big read-only tables come in sets, and a machine short of address space may keep

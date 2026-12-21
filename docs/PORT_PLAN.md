@@ -67,7 +67,7 @@ I/O and $E000-$FFFF the kernel. The port uses them like this:
 
 | Slot | Addresses | Holds |
 | --- | --- | --- |
-| 0-4 | $0280-$9FFF | The program: code, the small tables, variables, a 512-byte stack (40 KB; about 1.7 KB free with the whole of level 1, the calls into the front end and the weapons in) |
+| 0-4 | $0280-$9FFF | The program: code, the small tables, variables, a 512-byte stack (40 KB; about 100 bytes free with the whole of level 1, the calls into the front end, the weapons and the stars in - see "Room left") |
 | 5 | $A000-$BFFF | A window on the big read-only tables, one 8 KB block at a time - or on the front end, which is code and tables in RAM block 5 (7.0 KB of 8.2) |
 | 7 | $E000-$FFFF | The kernel; f256lib maps other memory here, with interrupts off, for its far pokes |
 
@@ -442,9 +442,17 @@ picture the front end uses.
   waited and burst. Where a level's own creatures are not ported yet (levels 2 to 5)
   there is still often nothing on the screen for them, and they burst as the
   original's do with nothing to go after.
-* **Room left**: the main region has about 1.7 KB free after these weapons. The seven
-  that remain will not fit there; they need a code block of their own, switched in
-  like the shop's.
+* **The stars** (`game_move_stars`, `main.c`, `plat_star`): behind the two tile maps
+  the game now shows bitmap 0 - the picture the front end and the shop draw into -
+  emptied each time the game's display comes back. A star is one pixel of it in the
+  level's colours 4 to 7; a tick erases and plots only the ones that changed line.
+  Being behind the tiles and sprites they show only where nothing else is, as in the
+  original.
+* **Room left**: the main region is full - 116 bytes free with the stars in (the
+  linker map's "bss" section ends at `$9D8C` of `$9E00`; an earlier figure here of
+  1.7 KB was a misreading of the map). Anything more - sound, the seven items that
+  remain, two players - needs game code moved out to a block of its own, switched in
+  through slot 5 like the shop's, first.
 * A frame is one of the game's ticks (four display frames; the original's three at 50
   Hz). Measured in Foenijs: 14.95 frames a second while he talks.
 * With held fire now repeating as in the original, the game's own behaviour changed
@@ -524,8 +532,9 @@ of neighbours one DMA copy).
    leads to the next. The intro program's sequence: both credits, the title picture,
    the two music logos. The shop, half-way through a level and after it, with what the
    game core can deliver; the goodbye after level 5. Held fire repeats, and autofire.
-2. Still to do for level 1: the weapons the shop is out of (each is an object handler
-   of the main program), the in-game star field, sound; two players.
+2. Still to do for level 1: the two items its shops are out of (super Nashwan power,
+   electro ball), sound; two players. Before any of them: game code out of the main
+   region, which is full.
 3. Run it on the real F256K and fix what the hardware shows.
 4. Levels 2-5: their own creatures and end creatures (their maps, waves and paths load
    and play now).

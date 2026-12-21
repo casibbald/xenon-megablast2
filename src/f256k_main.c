@@ -50,7 +50,7 @@
 #define X2_TIMER_COOKIE 0x58
 /* VKY_MSTR_CTRL_0: bit 0 TEXT, bit 1 OVERLAY, bit 2 GRAPH, bit 4 TILE, bit 5 SPRITE.  f256lib's
  * platformSetGraphicMode() uses a bit layout shifted by one and leaves GRAPH off. */
-#define X2_VIDEO_MODE  0x37      /* text overlaid on tiles and sprites */
+#define X2_VIDEO_MODE  0x3f      /* text overlaid on tiles and sprites, and a bitmap behind them for the stars */
 
 static byte key_pad;             /* keyboard as a virtual joystick */
 static byte key_hit;             /* keys that went down since the pad was last read: a short tap still counts */
@@ -63,6 +63,30 @@ static byte load_stream, load_have, load_at;
 static byte load_buf[255];
 
 static void handle_input_event(void);
+
+/* The game's display.  Behind the two tile maps is bitmap 0 - the picture the front end
+ * and the shop draw into - empty but for the stars, in the level's colours. */
+static void game_display(void)
+{
+	plat_pic_fill(X2_FRONT_BITMAP_ADDR, 320, 240, 320);
+	POKE(VKY_BM0_CTRL, 1 | (X2_CLUT << 1));
+	POKEA(VKY_BM0_ADDR_L, X2_FRONT_BITMAP_ADDR);
+	POKE(VKY_LAYER_CTRL_1, 0);                 /* third layer: bitmap 0 */
+	POKE(VKY_MSTR_CTRL_0, X2_VIDEO_MODE);
+}
+
+static void star_poke(uint16_t at, byte colour)
+{
+	POKE(MMU_MEM_BANK_0 + X2_TABLES_SLOT, (byte)(X2_FRONT_BITMAP_ADDR >> 13) + (byte)(at >> 13));
+	X2_SLOT[at & 0x1fff] = colour;
+}
+
+void plat_star(uint16_t x, uint8_t was, uint8_t y, uint8_t colour)
+{
+	star_poke((uint16_t)was * 320 + x, 0);
+	star_poke((uint16_t)y * 320 + x, colour + 1);          /* CLUT entry 0 is see-through */
+	plat_tables(X2_TABLES_MAIN);
+}
 
 /* Status panel: the text layer over the bottom 48 lines (text rows 24-29 of 80 x 30),
  * which also hides whatever flies below the 192-line play area.  Text cells with
@@ -332,7 +356,7 @@ void plat_init(void)
 {
 	plat_tables(X2_TABLES_MAIN);
 	textPrint("\nXenon 2\n");
-	POKE(VKY_MSTR_CTRL_0, X2_VIDEO_MODE);
+	game_display();
 	graphicsSetBackgroundRGB(0, 0, 0);
 	graphicsSetLayerTile(0, 1);              /* in front: the end creature's block */
 	graphicsSetLayerTile(1, 0);              /* behind it: the level */
@@ -664,14 +688,14 @@ void plat_shop_leave(uint8_t level_goes_on)
 	}
 	else
 		level_loaded = 0;                                    /* what is in memory is no longer a whole level */
-	POKE(VKY_MSTR_CTRL_0, X2_VIDEO_MODE);
+	game_display();
 }
 
 void plat_front_show(uint8_t on)
 {
 	if (!on)
 	{
-		POKE(VKY_MSTR_CTRL_0, X2_VIDEO_MODE);
+		game_display();
 		return;
 	}
 	plat_pic_fill(X2_FRONT_BITMAP_ADDR, 320, 240, 320);      /* the lines above and below the picture too */

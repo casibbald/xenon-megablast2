@@ -36,6 +36,7 @@ static uint8_t hit_snakes(int16_t x1, int16_t y1, int16_t x2, int16_t y2, uint8_
 static uint8_t hit_boss(int16_t x1, int16_t y1, int16_t x2, int16_t y2, uint8_t damage);
 static void boss_reset(void);
 static void spawn_blast(int16_t x, int16_t y, uint8_t big);
+static void place_stars(void);
 static void follow_path(struct x2_enemy *e);
 
 const struct x2_frame *game_frame(uint16_t frame)
@@ -341,6 +342,7 @@ void game_start_level(uint8_t level)
 	x2_game.protection = 0;                        /* $73B8 */
 	x2_game.shop_due = 0;
 	enter_level(level);
+	place_stars();                                 /* $7980; after the level, which sees to the random numbers' seed */
 }
 
 /* $7586: play resumes with the ship at (x, 176) and the level scrolled to `scroll`:
@@ -2249,6 +2251,51 @@ static void update_launchers(uint8_t pressed)
 		}
 		else if (pressed && x2_game.launch_step[i] == 0)
 			x2_game.launch_step[i] = 1;
+	}
+}
+
+/* The stars behind the scenery.  $7F0A: 48 of them at random places when a game
+ * starts.  $2ABA: every tick each goes down by the pixels the level scrolled times
+ * (384 + 8n) / 384 lines - the first keeps pace with the scenery, the last is nearly
+ * twice as fast - and round the 192 lines of the play area.  They are drawn where
+ * nothing else is, the first twelve in colour 4, the next in 5, 6 and 7 ($2B1A). */
+static void place_stars(void)
+{
+	uint8_t i;
+
+	for (i = 0; i < X2_GAME_STARS; i++)
+	{
+		x2_game.stars[i].x = random_below(320);
+		x2_game.stars[i].y = (uint8_t)random_below(192);
+		x2_game.stars[i].frac = 0;
+	}
+}
+
+void game_move_stars(void)
+{
+	struct x2_star *s = x2_game.stars;
+	int16_t d = x2_game.scroll_delta, step, more, f;
+	uint8_t i;
+
+	if (d > 16 || d < -16)                         /* the jump at the half-way line is not a movement */
+		return;
+	step = d * 384;
+	more = d * 8;
+	for (i = 0; i < X2_GAME_STARS; i++, s++, step += more)
+	{
+		f = (int16_t)s->frac + step;
+		while (f < 0)
+		{
+			f += 384;
+			s->y = s->y ? s->y - 1 : 191;
+		}
+		while (f >= 384)
+		{
+			f -= 384;
+			if (++s->y == 192)
+				s->y = 0;
+		}
+		s->frac = (uint16_t)f;
 	}
 }
 

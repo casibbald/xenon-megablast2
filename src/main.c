@@ -21,6 +21,28 @@ static void show(uint16_t frame, int16_t x, int16_t y)
 		plat_show_sprite(next_sprite++, frame, x, y);
 }
 
+/* $2B1A: the stars, on what the machine has behind the scenery.  After the display has
+ * shown something else (the front end, the shop) they are all put there again. */
+static uint8_t star_y[X2_GAME_STARS], stars_fresh;
+
+static void draw_stars(void)
+{
+	uint8_t n, y;
+
+	game_move_stars();
+	for (n = 0; n < X2_GAME_STARS; n++)
+	{
+		y = x2_game.stars[n].y;
+		if (stars_fresh)
+			star_y[n] = y;
+		else if (y == star_y[n])
+			continue;
+		plat_star(x2_game.stars[n].x, star_y[n], y, n < 12 ? 4 : n < 24 ? 5 : n < 36 ? 6 : 7);
+		star_y[n] = y;
+	}
+	stars_fresh = 0;
+}
+
 static void draw_objects(void)
 {
 	uint8_t i, n, k, pass;
@@ -79,6 +101,7 @@ static void get_ready(void)
 {
 	FRONT(front_get_ready(); front_leave());
 	x2_game.resumed = 0;
+	stars_fresh = 1;
 }
 
 /* $8FDE: a level that is not in memory is fetched, with "LOADING LEVEL n" on the
@@ -108,6 +131,7 @@ static void shop(uint8_t kind)
 	shop_run(kind);
 	plat_tables(X2_TABLES_MAIN);
 	plat_shop_leave(kind == X2_SHOP_MID);
+	stars_fresh = 1;
 }
 
 int main(int argc, char *argv[])
@@ -130,6 +154,7 @@ int main(int argc, char *argv[])
 		{
 			game_tick(plat_read_pad());
 			plat_set_scroll(x2_game.scroll_y);
+			draw_stars();
 			draw_objects();
 			plat_show_status(x2_game.energy, x2_game.score, x2_game.lives, x2_game.cash, x2_game.level_done != 0);
 			on = 1;
