@@ -19,6 +19,9 @@
 #define X2_BACK_ROOM       16    /* $CEE: how far behind the scroll the back limit trails */
 #define X2_BOOST_TICKS     35    /* ticks of non-standard scroll speed before it doubles */
 #define X2_HISTORY         17    /* recorded positions; a collision rewinds through them */
+#define X2_MAX_DOTS        15    /* the drone's shots at a time (the original: 80) */
+#define X2_MAX_MARKS       20    /* those and the lasers' bolts */
+#define X2_NASHWAN_TICKS   170   /* $5240 */
 #define X2_MAX_SHOTS       24    /* with the weapons' bombs, missiles and mines; main.c hands out the 64 sprites by need */
 #define X2_SHOT_SPEED      9     /* pixels per tick, straight up ($43E0) */
 #define X2_MAX_ENEMIES     24
@@ -74,6 +77,7 @@
 #define X2_ITEM_HEALTH_2   7
 #define X2_ITEM_REAR_SHOT  8
 #define X2_ITEM_MINES      9     /* the mine layer */
+#define X2_ITEM_NASHWAN    6     /* super Nashwan power: a ship full of weapons for a while */
 #define X2_ITEM_SIDE_SHOT  10
 #define X2_ITEM_BALL       11    /* the electro ball */
 #define X2_ITEM_POWERUP    12
@@ -81,6 +85,8 @@
 #define X2_ITEM_DOUBLE     14
 #define X2_ITEM_CANNON     15
 #define X2_ITEM_MISSILES   17    /* the missile launcher */
+#define X2_ITEM_LASER      18
+#define X2_ITEM_DRONE      19
 #define X2_ITEM_BOMB       21
 #define X2_ITEM_EXTRA_LIFE 22
 #define X2_ITEM_HOMING     23    /* homing missiles */
@@ -231,6 +237,16 @@ struct x2_blast
 	struct x2_anim anim;
 };
 
+/* A drone's shot or a laser's bolt: not a sprite but a block of one colour drawn behind
+ * the scenery (main.c, plat_bar()).  h = 0: free. */
+struct x2_mark
+{
+	int16_t x, y;                /* its top left corner */
+	int8_t  dx, dy;              /* how far it goes a tick */
+	uint8_t w, h;                /* 3 x 3: a shot; 32 high: a bolt */
+	uint8_t power;               /* what it takes off a creature */
+};
+
 struct x2_game_state
 {
 	uint8_t  level;
@@ -259,6 +275,9 @@ struct x2_game_state
 	uint16_t price_limit;     /* $9FA: the dearest thing the next shop sells */
 	uint8_t  advice[2];       /* how often advice was bought in this level's shops: half-way, at the end ($CF2, $CFE) */
 	struct x2_shot shots[X2_MAX_SHOTS];
+	struct x2_mark marks[X2_MAX_MARKS];
+	uint8_t  nashwan;         /* $CA2: ticks of super Nashwan power left */
+	uint8_t  nash_weapon[X2_SLOTS], nash_power[X2_SLOTS], nash_period;   /* $D12: what the ship had before */
 	struct x2_star stars[X2_GAME_STARS];
 	int16_t  scroll_delta;    /* $CD8: pixels the level moved this tick */
 	uint16_t wave_mark;       /* $CD2: lowest scroll position the wave triggers have seen */

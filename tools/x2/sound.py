@@ -292,7 +292,7 @@ def build(main_img):
 # port's own number for an effect is its place in this list.
 EFFECTS = [("SHOT", 0x02), ("SMALL_BLAST", 0x2C), ("BIG_BLAST", 0x0F), ("BUBBLE", 0x03),
            ("PICKUP", 0x05), ("POWER", 0x28), ("HOMING", 0x04), ("CANNON", 0x24), ("MOUTH", 0x1A),
-           ("MOVE", 0x0B), ("SELECT", 0x0D), ("SWITCH", 0x01), ("TIME_UP", 0x13), ("BALL", 0x12)]
+           ("MOVE", 0x0B), ("SELECT", 0x0D), ("SWITCH", 0x01), ("LASER", 0x18), ("TIME_UP", 0x13), ("BALL", 0x12)]
 EFFECT_FRAMES = 200                     # none of these runs longer (some of the driver's others never end)
 END = 0x43                              # a track's last byte: the voice falls silent
 

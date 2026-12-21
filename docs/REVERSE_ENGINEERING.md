@@ -421,15 +421,25 @@ sheets are in memory order and mostly unnamed.
   level 1. Item 13 is the layer at level 1 with bigger pictures.
 * Not ported yet, as far as they are decoded: flamer (item 20, `$4402`: two flame
   objects a tick while fire is held, `$5FF2`, up 12 a tick with a random drift);
-  drone (19, weapon `$2C`, `$454A`, at the rear); laser (18, weapon `$20`, `$47A8`/
-  `$4848`, a side place); dive (16, `$CA0` += 3); shades (25, `$C90`); super Nashwan
+  dive (16, `$CA0` += 3); shades (25, `$C90`). Ported since: the drone, the laser and
+  super Nashwan
   power (6, `$CA2` = 170 ticks, `$5240`): it puts the weapons' table (`$C66`, 21
   words) and object list aside, clears them and fits two cannons, two lasers, a drone,
   the side shot and the double shot, the last four at level 2; when `$CA2` has run
   down (`$6C16`, with a bar drawn by `$6B94`) `$6C68` removes them and puts the old
-  ones back. So it needs the laser and the drone.
-* **Drone** (item 19, weapon `$2C`, fitted by `$579C` at the rear, update `$454A`;
-  decoded, not ported): it rides where the electro ball rests (25 lines below `$46C`)
+  ones back. A lost life ends it (`$7512`).
+* **Laser** (item 18, weapon `$20`, fitted by `$5BC2` in the next free place beside the
+  ship, levels 0-2, update `$47A8`): a pod of eight pictures in turn (`$2DDE`). At fire
+  (the repeating one, `$A6A`), if its count `$5E` has run out, it sounds `$18`, starts a
+  bolt (`$4848`, drawn by `$6CBA`) and waits six ticks. The bolt belongs to its pod for
+  three ticks while it grows (`$28` = 0, `$20`, `$40`), then flies up 32 a tick until
+  it is above the screen. Every tick everything in a band 32 high and 8, 12 or 16
+  wide (by level) takes its level + 1 times 3 (`$7AF8`) through the area hit `$3908`;
+  the band goes up 32 a tick from the pod. It is drawn as a striped beam (`$6E22`:
+  colours 5, 6, 8, 7, 7, 8, 6, 5 across at level 0) with a cap at each end (`$6CA2`,
+  `$6CAE`).
+* **Drone** (item 19, weapon `$2C`, fitted by `$579C` at the rear, levels 0-2, update
+  `$454A`, four pictures `$2D8A`): it rides where the electro ball rests (25 lines below `$46C`)
   and never leaves. While fire is held it lets go a ring of small shots every sixth
   tick (`$28` counts down from 6): four at level 0, eight at level 1, twelve at level
   2 (lists at `$45D4`, `$45F6`, `$4638` through `$45C8`: for each shot where it starts

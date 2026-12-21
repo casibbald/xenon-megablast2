@@ -450,7 +450,7 @@ picture the front end uses.
   level's colours 4 to 7; a tick erases and plots only the ones that changed line.
   Being behind the tiles and sprites they show only where nothing else is, as in the
   original.
-* **Room left**: 3.9 KB of the main region, 4.4 KB of the weapons' block, 0.5 KB of
+* **Room left**: 2.8 KB of the main region, 3.4 KB of the weapons' block, 0.5 KB of
   the front end's and 0.3 KB of the shop's (the linker map's "heap" is what is left
   of the main region: `$8E40`-`$9E00` in the package's build). What made the room:
   * The arrays only the front end or only the shop uses (star positions, high-score
@@ -473,6 +473,23 @@ picture the front end uses.
     aiming, asking for a sound) needs no tables. In the host build the file is simply
     the end of game.c. Checked in Foenijs with each weapon firing: 15 ticks a second,
     no life lost to a stray jump.
+* **Drone, laser, super Nashwan power** (`src/arms.c`, `nashwan_on()` in game.c):
+  the drone's shots and the lasers' bolts are not sprites but "marks" - blocks of one
+  colour filled into the bitmap behind the scenery, where the stars are (`plat_bar()`,
+  a DMA fill; main.c wipes last tick's and has the stars drawn again where they were).
+  So they pass behind rock. Departures from the original, on purpose: at most 15
+  shots of the drone at a time, not 80 (asked for; a 6502 could not test 80 against
+  every creature each tick anyway); a shot is a 3 x 3 block of colour 7; a bolt is a
+  bar of colour 5 with colour 7 down the middle, without the stripes and the caps,
+  and goes straight up from where it started instead of staying with its pod for
+  three ticks; the bar that shows how long Nashwan power lasts is not drawn. The
+  laser and the drone can be bought only once their pictures fit the shop's memory
+  (they are out of stock; no shop of level 1 could sell them). Checked: host test
+  (rings of 4 and 8, never more than 15, a shot takes 1, a bolt 3 a tick, Nashwan
+  fits the seven things and gives the ship's own back after 170 ticks or a lost
+  life); in Foenijs it was bought in the shop for 600, the ship carried cannons,
+  lasers, drone, side and double shot, the game kept 15 ticks a second with fire
+  held, and afterwards it had its forward shot again.
 * **Effects**: recorded like the tune - the driver's effect routine (`$2CF7A`) run
   for each effect the port uses, with no tune playing - and kept as two short tracks
   each (a tone, the noise; 0.7 KB for fourteen). They play on the second PSG (every
@@ -606,12 +623,7 @@ of neighbours one DMA copy).
    leads to the next. The intro program's sequence: both credits, the title picture,
    the two music logos. The shop, half-way through a level and after it, with what the
    game core can deliver; the goodbye after level 5. Held fire repeats, and autofire.
-2. Still to do for level 1: super Nashwan power, which its second shop sells and which
-   needs the laser and the drone ported first (it fits two of one and one of the
-   other for 170 ticks). The drone's shots are up to 80 dots drawn into the screen,
-   more than there are sprites: on the F256 they would be 3 x 3 fills of the bitmap
-   behind the scenery (the stars' layer), and their hit tests have to be cheap (80
-   points against every creature's box each tick is too much for a 6502 as it stands); the worms' debris and the end creature's twenty explosions;
+2. Still to do for level 1: the worms' debris and the end creature's twenty explosions;
    two players; the intro's sampled music.
 3. Run it on the real F256K and fix what the hardware shows.
 4. Levels 2-5: their own creatures and end creatures (their maps, waves and paths load

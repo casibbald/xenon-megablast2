@@ -662,12 +662,33 @@ void plat_pic_copy(uint32_t from, uint32_t to, uint16_t width, uint16_t height, 
 	dma_run(DMA_CTRL_2D | DMA_CTRL_ENABLE);
 }
 
+static byte fill_with;           /* what plat_pic_fill() fills with */
+
+void plat_bar(int16_t x, int16_t y, uint8_t width, uint8_t height, uint8_t colour)
+{
+	int16_t right = x + width, bottom = y + height;
+
+	if (x < 0)
+		x = 0;
+	if (y < 0)
+		y = 0;
+	if (right > 320)
+		right = 320;
+	if (bottom > 192)
+		bottom = 192;
+	if (right <= x || bottom <= y)
+		return;
+	fill_with = colour ? colour + 1 : 0;      /* CLUT entry 0 is see-through */
+	plat_pic_fill(X2_FRONT_BITMAP_ADDR + (uint32_t)(uint16_t)y * 320 + (uint16_t)x, (uint16_t)(right - x), (uint16_t)(bottom - y), 320);
+	fill_with = 0;
+}
+
 void plat_pic_fill(uint32_t to, uint16_t width, uint16_t height, uint16_t stride)
 {
 	if (!width || !height)
 		return;
 	POKE(DMA_CTRL, DMA_CTRL_2D | DMA_CTRL_FILL | DMA_CTRL_ENABLE);
-	POKE(DMA_FILL_VAL, 0);
+	POKE(DMA_FILL_VAL, fill_with);
 	POKEA(DMA_DST_ADDR, to);
 	POKEW(DMA_WIDTH, width);
 	POKEW(DMA_HEIGHT, height);

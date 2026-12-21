@@ -237,7 +237,8 @@ def fitting_frames(main_img, main_index):
 
 
 BOMB_ANIM, MINE_ANIM, SUPER_MINE_ANIM, HOMING_ANIMS = 0x2DAE, 0x30A2, 0x30C0, 0x3102   # $5E5A, $58E2, $598E, $5FCC
-BALL_ANIM = 0x31F2                                                                    # $58A2
+BALL_ANIM, DRONE_ANIM, LASER_ANIM = 0x31F2, 0x2D8A, 0x2DDE                            # $58A2, $57F4, $5C26
+
 
 
 def weapon_frames(main_img, main_index):
@@ -250,7 +251,7 @@ def weapon_frames(main_img, main_index):
         return [ids[struct.unpack_from(">I", main_img, addr - gfx.MAIN_BASE + 6 * i)[0]] for i in range(n)]
 
     homing = [f for d in range(8) for f in anim(HOMING_ANIMS + 30 * d, 3)]
-    return anim(BOMB_ANIM, 6), anim(MINE_ANIM, 3) + anim(SUPER_MINE_ANIM, 3), homing, anim(BALL_ANIM, 9)
+    return anim(BOMB_ANIM, 6), anim(MINE_ANIM, 3) + anim(SUPER_MINE_ANIM, 3), homing, anim(BALL_ANIM, 9), anim(DRONE_ANIM, 4), anim(LASER_ANIM, 8)
 
 
 def ship_frames(main_img, main_index):
@@ -332,7 +333,9 @@ def write_common_header(path, main_index, ship_frames, shots, launcher, fittings
              "static const uint16_t x2_bomb_frames[6] = {" + ", ".join(str(i) for i in weapons[0]) + "};",
              "static const uint16_t x2_mine_frames[6] = {" + ", ".join(str(i) for i in weapons[1]) + "};",
              "static const uint16_t x2_homing_frames[24] = {" + ", ".join(str(i) for i in weapons[2]) + "};",
-             "static const uint16_t x2_ball_frames[9] = {" + ", ".join(str(i) for i in weapons[3]) + "};", "",
+             "static const uint16_t x2_ball_frames[9] = {" + ", ".join(str(i) for i in weapons[3]) + "};",
+             "static const uint16_t x2_drone_frames[4] = {" + ", ".join(str(i) for i in weapons[4]) + "};",
+             "static const uint16_t x2_laser_frames[8] = {" + ", ".join(str(i) for i in weapons[5]) + "};", "",
              "/* ship frame for each tilt -6..6 (table at $6906 in the original) */",
              "static const uint16_t x2_ship_frames[13] = {" + ", ".join(str(i) for i in ship_frames) + "};", "",
              "/* sine, amplitude 64, 256 steps per turn; +64 gives the cosine ($9C80) */"]

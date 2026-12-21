@@ -1203,6 +1203,118 @@ static int ball(void)
 	return bad;
 }
 
+static int marks(int h)
+{
+	int i, n = 0;
+
+	for (i = 0; i < X2_MAX_MARKS; i++)
+		n += x2_game.marks[i].h == h;
+	return n;
+}
+
+/* The drone and its shots; the laser and its bolts; super Nashwan power, which fits both
+ * and more for 170 ticks and then gives the ship its own weapons back. */
+static int nashwan(void)
+{
+	static const uint8_t full[X2_SLOTS] = {X2_ITEM_DOUBLE, X2_ITEM_CANNON, X2_ITEM_CANNON, X2_ITEM_LASER, X2_ITEM_LASER,
+	                                       X2_ITEM_DRONE, X2_ITEM_SIDE_SHOT};
+	int bad = 0, t, i, most = 0, e0, low;
+	struct x2_enemy *d;
+
+	fresh();
+	game_shop_buy(X2_ITEM_DRONE);                  /* level 0: four shots every sixth tick */
+	if (x2_game.weapon[X2_SLOT_REAR] != X2_ITEM_DRONE || !game_shop_room(X2_ITEM_DRONE))
+		bad |= 1;
+	quiet(X2_PAD_FIRE);
+	low = x2_game.ship_y + 25 + 8 >= 188;          /* level 5 starts with the drone below the play area: its shots leave at once */
+	if ((!low && marks(3) != 4) || x2_game.mine_x != x2_game.ship_x || x2_game.mine_y != x2_game.ship_y + 25)
+		bad |= 2;
+	for (t = 0; t < 5; t++)
+		quiet(X2_PAD_FIRE);
+	i = marks(3);                                  /* (some of the four may have left the screen by now) */
+	if (i > 4)
+		bad |= 4;
+	quiet(X2_PAD_FIRE);                            /* the sixth tick: four more */
+	if (!low && (marks(3) < i + 2 || marks(3) > i + 4))
+		bad |= 4;
+	for (t = 0; t < 60; t++)                       /* they leave the screen, and the table is never overfull */
+	{
+		quiet(X2_PAD_FIRE);
+		if (marks(3) > most)
+			most = marks(3);
+	}
+	for (t = 0; t < 60; t++)
+		quiet(0);
+	if (marks(3) || most > X2_MAX_DOTS || (!low && most < 8))
+		bad |= 8;
+	game_shop_buy(X2_ITEM_DRONE);                  /* level 1: eight */
+	quiet(X2_PAD_FIRE);
+	low = x2_game.ship_y + 25 + 8 >= 188;          /* (the scroll may have carried the ship down meanwhile) */
+	if (x2_game.power[X2_SLOT_REAR] != 1 || (!low && marks(3) != 8))
+		bad |= 16;
+	d = dummy(0, x2_game.ship_x + 40, x2_game.ship_y + 23, 9);      /* in the way of the one that goes right */
+	quiet(0);
+	for (t = 0; t < 8; t++)
+		quiet(0);
+	if (!low && d->energy != 8)
+		bad |= 32;
+	d->active = 0;
+	d->pickup = 0;
+	for (t = 0; t < 60; t++)
+		quiet(0);
+	x2_game.weapon[X2_SLOT_REAR] = 0;
+
+	game_shop_buy(X2_ITEM_LASER);                  /* in the first place beside the ship; a bolt at fire, then six ticks */
+	if (x2_game.weapon[X2_SLOT_SIDE] != X2_ITEM_LASER)
+		bad |= 64;
+	d = dummy(0, x2_game.ship_x - 26, x2_game.ship_y - 60, 30);
+	quiet(0);
+	e0 = d->energy;
+	memset(fx_asked, 0, sizeof fx_asked);
+	quiet(X2_PAD_FIRE);
+	if (marks(32) != 1 || fx_asked[X2_FX_LASER] != 1)
+		bad |= 128;
+	for (t = 0; t < 5; t++)
+		quiet(X2_PAD_FIRE);
+	if (fx_asked[X2_FX_LASER] != 1 || d->energy >= e0 || (e0 - d->energy) % 3)
+		bad |= 256;                                /* the bolt passed through it, 3 a tick it was in */
+	for (t = 0; t < 3; t++)
+		quiet(X2_PAD_FIRE);
+	if (fx_asked[X2_FX_LASER] != 2)
+		bad |= 512;
+	d->active = 0;
+	d->pickup = 0;
+	for (t = 0; t < 12; t++)
+		quiet(0);
+	if (marks(32))
+		bad |= 1024;
+	x2_game.weapon[X2_SLOT_SIDE] = 0;
+
+	fresh();
+	game_shop_buy(X2_ITEM_REAR_SHOT);
+	game_shop_buy(X2_ITEM_NASHWAN);
+	if (game_shop_room(X2_ITEM_NASHWAN) || x2_game.weapon[X2_SLOT_NOSE] != X2_ITEM_FORWARD)
+		bad |= 2048;                               /* not twice; and nothing happens in the shop */
+	game_shop_done();
+	for (i = 0; i < X2_SLOTS; i++)
+		if (x2_game.weapon[i] != full[i] || x2_game.power[i] != (full[i] == X2_ITEM_CANNON ? 0 : X2_WEAPON_MAX))
+			bad |= 4096;
+	if (x2_game.saved_weapon[X2_SLOT_REAR] != X2_ITEM_REAR_SHOT || x2_game.saved_weapon[X2_SLOT_NOSE] != X2_ITEM_FORWARD)
+		bad |= 8192;                               /* a lost life gives back the ship's own */
+	for (t = 0; t < X2_NASHWAN_TICKS - 1; t++)
+		quiet(X2_PAD_FIRE);
+	if (x2_game.weapon[X2_SLOT_REAR] != X2_ITEM_DRONE || (!low && !marks(3)) || !marks(32) || marks(3) > X2_MAX_DOTS)
+		bad |= 16384;
+	quiet(X2_PAD_FIRE);
+	if (x2_game.nashwan || x2_game.weapon[X2_SLOT_NOSE] != X2_ITEM_FORWARD || x2_game.weapon[X2_SLOT_REAR] != X2_ITEM_REAR_SHOT
+	    || x2_game.weapon[X2_SLOT_SIDE] || x2_game.weapon[X2_SLOT_EXTRA])
+		bad |= 32768;
+	for (t = 0; t < 60; t++)
+		quiet(0);
+	x2_game.weapon[X2_SLOT_REAR] = 0;
+	return bad;
+}
+
 static void fire_and_shop(void)
 {
 	const struct x2_level_data *lv = levels[level_no - 1];
@@ -1261,6 +1373,11 @@ static void fire_and_shop(void)
 		bad = stars() << 27;
 	if (!bad)
 		bad = sounds() << 20;
+	if (!bad && (t = nashwan()) != 0)
+	{
+		printf("drone, laser, super Nashwan power: checks %d\n", t);
+		bad = 1 << 25;
+	}
 	if (!bad && (t = ball()) != 0)
 	{
 		printf("the electro ball: checks %d\n", t);

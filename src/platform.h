@@ -22,6 +22,9 @@ void    plat_load(uint8_t what);                 /* what the intro (intro.h) or 
                                                   * before the first call into it */
 void    plat_load_level(uint8_t level);          /* tiles, palette, sprites and tables of that level; a level
                                                   * that is not in memory is fetched (the F256 reads it from the SD card) */
+void    plat_bar(int16_t x, int16_t y, uint8_t width, uint8_t height, uint8_t colour);   /* a block of one of the level's colours
+                                                  * (0: nothing) behind the scenery, where the stars are; what is outside
+                                                  * the 320 x 192 of the play area is left out */
 void    plat_wait_frames(uint8_t frames);        /* block until that many display frames after the last call
                                                   * returned ($28D4); at least until the next one */
 uint8_t plat_read_pad(void);                     /* X2_PAD_* bits */

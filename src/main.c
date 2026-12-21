@@ -26,6 +26,8 @@ static void show(uint16_t frame, int16_t x, int16_t y)
  * shown something else (the front end, the shop) they are all put there again. */
 static uint8_t star_y[X2_GAME_STARS], stars_fresh;
 
+static uint8_t stars_again;       /* every star is to be drawn again where it is: something was wiped off their layer */
+
 static void draw_stars(void)
 {
 	uint8_t n, y;
@@ -36,12 +38,48 @@ static void draw_stars(void)
 		y = x2_game.stars[n].y;
 		if (stars_fresh)
 			star_y[n] = y;
-		else if (y == star_y[n])
+		else if (y == star_y[n] && !stars_again)
 			continue;
 		plat_star(x2_game.stars[n].x, star_y[n], y, n < 12 ? 4 : n < 24 ? 5 : n < 36 ? 6 : 7);
 		star_y[n] = y;
 	}
-	stars_fresh = 0;
+	stars_fresh = stars_again = 0;
+}
+
+/* The drone's shots and the lasers' bolts: blocks of colour in the stars' layer.  What
+ * was drawn for the last tick is taken away first (and the stars it may have covered
+ * are drawn again), then, after the stars, what there is now. */
+static struct x2_mark mark_shown[X2_MAX_MARKS];
+
+static void erase_marks(void)
+{
+	struct x2_mark *m = mark_shown;
+	uint8_t i, any = 0;
+
+	for (i = 0; i < X2_MAX_MARKS; i++, m++)
+		if (m->h)
+		{
+			if (!stars_fresh)                    /* (when they are, the whole layer has just been emptied) */
+				plat_bar(m->x, m->y, m->w, m->h, 0);
+			m->h = 0;
+			any = 1;
+		}
+	if (any)
+		stars_again = 1;
+}
+
+static void draw_marks(void)
+{
+	uint8_t i;
+
+	for (i = 0; i < X2_MAX_MARKS; i++)
+		if (x2_game.marks[i].h)
+		{
+			mark_shown[i] = x2_game.marks[i];
+			plat_bar(mark_shown[i].x, mark_shown[i].y, mark_shown[i].w, mark_shown[i].h, mark_shown[i].h == 3 ? 7 : 5);
+			if (mark_shown[i].h != 3)            /* a bolt: brighter down the middle */
+				plat_bar(mark_shown[i].x + 3, mark_shown[i].y, mark_shown[i].w - 6, mark_shown[i].h, 7);
+		}
 }
 
 static void draw_objects(void)
@@ -162,7 +200,9 @@ int main(int argc, char *argv[])
 			game_tick(plat_read_pad());
 			plat_sound_poll();
 			plat_set_scroll(x2_game.scroll_y);
+			erase_marks();
 			draw_stars();
+			draw_marks();
 			plat_sound_poll();
 			draw_objects();
 			plat_sound_poll();

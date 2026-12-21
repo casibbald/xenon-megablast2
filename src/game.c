@@ -46,6 +46,7 @@ static void move_bomb(struct x2_shot *s);
 static void move_mine(struct x2_shot *s, uint8_t held);
 static uint8_t move_homing(struct x2_shot *s);
 static uint8_t arms_fitting(uint8_t n, uint16_t *frame, int16_t *x, int16_t *y);
+static void move_marks(void);
 #ifdef X2_ARMS_APART
 #define ARMS(call) do { plat_tables(X2_TABLES_ARMS); call; plat_tables(X2_TABLES_MAIN); } while (0)
 #else
@@ -154,6 +155,8 @@ static void clear_objects(void)
 		x2_game.blasts[i].active = 0;
 	for (i = 0; i < X2_MAX_SHOTS; i++)
 		x2_game.shots[i].active = 0;
+	for (i = 0; i < X2_MAX_MARKS; i++)
+		x2_game.marks[i].h = 0;
 	for (i = 0; i < X2_SNAKES; i++)
 		x2_game.snakes[i].active = 0;
 }
@@ -194,6 +197,45 @@ static void place_ship(int16_t x, uint16_t scroll)
 }
 
 /* ---- the ship's weapons ---- */
+static void fit(uint8_t slot, uint8_t item);
+
+/* Super Nashwan power ($5240): what the ship has is put aside and for 170 ticks it has
+ * two cannons, two lasers, a drone, the side shot and the double shot, all but the
+ * cannons at their top level; then ($6C68) it has its own again.  (The original shows
+ * the time left as a bar, $6B94; that is not in.) */
+static void nashwan_on(void)
+{
+	static const uint8_t gets[X2_SLOTS] = {X2_ITEM_DOUBLE, X2_ITEM_CANNON, X2_ITEM_CANNON, X2_ITEM_LASER, X2_ITEM_LASER,
+	                                       X2_ITEM_DRONE, X2_ITEM_SIDE_SHOT};
+	uint8_t i;
+
+	x2_game.nash_period = x2_game.fire_period;
+	for (i = 0; i < X2_SLOTS; i++)
+	{
+		x2_game.nash_weapon[i] = x2_game.weapon[i];
+		x2_game.nash_power[i] = x2_game.power[i];
+		fit(i, gets[i]);
+		if (gets[i] != X2_ITEM_CANNON)
+			x2_game.power[i] = X2_WEAPON_MAX;
+	}
+	x2_game.mine_state = 0;
+}
+
+static void nashwan_off(void)
+{
+	uint8_t i;
+
+	x2_game.nashwan = 0;
+	for (i = 0; i < X2_SLOTS; i++)
+	{
+		fit(i, x2_game.nash_weapon[i]);
+		x2_game.power[i] = x2_game.nash_power[i];
+	}
+	x2_game.fire_period = x2_game.nash_period;
+	x2_game.mine_state = 0;
+	x2_game.mine_last_x = -100;
+}
+
 static void save_weapons(void)
 {
 	uint8_t i;
@@ -210,7 +252,8 @@ static uint8_t weapon_top(uint8_t item)            /* $32: the highest power lev
 {
 	if (item == X2_ITEM_MINES || item == X2_ITEM_SUPER_MINES)
 		return 1;
-	return item == X2_ITEM_FORWARD || item == X2_ITEM_DOUBLE || item == X2_ITEM_REAR_SHOT || item == X2_ITEM_SIDE_SHOT ? X2_WEAPON_MAX : 0;
+	return item == X2_ITEM_FORWARD || item == X2_ITEM_DOUBLE || item == X2_ITEM_REAR_SHOT || item == X2_ITEM_SIDE_SHOT
+	       || item == X2_ITEM_LASER || item == X2_ITEM_DRONE ? X2_WEAPON_MAX : 0;
 }
 
 /* $C62: fitting one of these weapons sets how often held fire repeats. */
@@ -258,12 +301,17 @@ static void take_weapon(uint8_t item)
 			fit(rear ? X2_SLOT_EXTRA : X2_SLOT_REAR, item);
 		break;
 	case X2_ITEM_BALL:                             /* $584A: at the rear, instead of what is there */
+	case X2_ITEM_DRONE:                            /* $579C: the same; one that is there goes up a level */
 		if (rear == item)
+		{
+			if (item == X2_ITEM_DRONE)
+				raise(X2_SLOT_REAR);
 			break;
+		}
 		/* fall through */
 	case X2_ITEM_MINES:                            /* $58E2, $598E: the same; with a mine layer there already, */
 	case X2_ITEM_SUPER_MINES:                      /* its mines go up a level */
-		if (item != X2_ITEM_BALL && (rear == X2_ITEM_MINES || rear == X2_ITEM_SUPER_MINES))
+		if ((item == X2_ITEM_MINES || item == X2_ITEM_SUPER_MINES) && (rear == X2_ITEM_MINES || rear == X2_ITEM_SUPER_MINES))
 			raise(X2_SLOT_REAR);
 		else
 		{
@@ -301,7 +349,7 @@ static void take_weapon(uint8_t item)
 			fit(X2_SLOT_EXTRA, item);
 		}
 		break;
-	default:                                       /* cannon, missile launcher */
+	default:                                       /* cannon, missile launcher, laser ($5BC2) */
 		for (i = X2_SLOT_SIDE; i < X2_SLOT_REAR; i++)
 			if (!x2_game.weapon[i])
 			{
@@ -358,6 +406,7 @@ void game_start_level(uint8_t level)
 	x2_game.cash = 0;
 	x2_game.autofire = 1;                          /* $7370 */
 	x2_game.protection = 0;                        /* $73B8 */
+	x2_game.nashwan = 0;                           /* $739A */
 	x2_game.shop_due = 0;
 	enter_level(level);
 	place_stars();                                 /* $7980; after the level, which sees to the random numbers' seed */
@@ -396,6 +445,7 @@ static void resume(void)
 	uint8_t i;
 
 	x2_game.fire_period = X2_FIRE_PERIOD;
+	x2_game.nashwan = 0;                           /* $7512: it ends with the life */
 	for (i = 0; i < X2_SLOTS; i++)                 /* $755E, $75D8: the saved weapons are fitted again */
 	{
 		x2_game.weapon[i] = x2_game.saved_weapon[i];
@@ -1139,8 +1189,11 @@ uint8_t game_shop_room(uint8_t item)
 			if (x2_game.weapon[i] && x2_game.power[i] != weapon_top(x2_game.weapon[i]))
 				return 1;
 		return 0;
+	case X2_ITEM_NASHWAN:                          /* $11142 */
+		return !x2_game.nashwan;
 	case X2_ITEM_CANNON:                           /* $2BBC: a free place beside the ship */
 	case X2_ITEM_MISSILES:
+	case X2_ITEM_LASER:
 		for (i = X2_SLOT_SIDE; i < X2_SLOT_REAR; i++)
 			if (!x2_game.weapon[i])
 				return 1;
@@ -1158,6 +1211,7 @@ uint8_t game_shop_room(uint8_t item)
 	case X2_ITEM_MINES:
 	case X2_ITEM_SUPER_MINES:
 	case X2_ITEM_BALL:
+	case X2_ITEM_DRONE:
 		slot = X2_SLOT_REAR;
 		break;
 	case X2_ITEM_HOMING:                           /* $110E4: one of its two places free */
@@ -1188,9 +1242,11 @@ void game_shop_buy(uint8_t item)
 		x2_game.lives++;
 	else if (item == X2_ITEM_PROTECTION)           /* $517E */
 		x2_game.protection = 1;
+	else if (item == X2_ITEM_NASHWAN)              /* it comes on when the shop is left ($7DA0) */
+		x2_game.nashwan = X2_NASHWAN_TICKS;
 	else if (item == X2_ITEM_REAR_SHOT || item == X2_ITEM_SIDE_SHOT || item == X2_ITEM_DOUBLE || item == X2_ITEM_CANNON
 	         || item == X2_ITEM_MISSILES || item == X2_ITEM_MINES || item == X2_ITEM_SUPER_MINES || item == X2_ITEM_BOMB
-	         || item == X2_ITEM_HOMING || item == X2_ITEM_BALL)
+	         || item == X2_ITEM_HOMING || item == X2_ITEM_BALL || item == X2_ITEM_LASER || item == X2_ITEM_DRONE)
 		take_weapon(item);
 }
 
@@ -1200,6 +1256,8 @@ void game_shop_done(void)
 	if (!x2_game.weapon[X2_SLOT_NOSE])             /* $5D76: a ship without a nose weapon gets the forward shot */
 		fit(X2_SLOT_NOSE, X2_ITEM_FORWARD);
 	save_weapons();
+	if (x2_game.nashwan)
+		nashwan_on();
 }
 
 static void update_pickup(struct x2_enemy *e)
@@ -2458,6 +2516,8 @@ static void level_events(void)
 		x2_game.price_limit = lv->cash_mid;        /* $7D36 */
 		x2_game.protection = 0;                    /* $7D52 */
 		x2_game.shop_due = X2_SHOP_MID;
+		if (x2_game.nashwan)                       /* (he is to see the ship's own weapons) */
+			nashwan_off();
 	}
 	if (x2_game.scroll_y >= lv->arena_top && x2_game.scroll_y <= lv->arena_bottom
 	    && x2_game.back_limit < lv->arena_bottom)
@@ -2501,6 +2561,9 @@ void game_tick(uint8_t pad)
 	ship_was_y = x2_game.ship_y;
 	move_ship(pad);
 	ARMS(fire_gun(pad));
+	ARMS(move_marks());
+	if (x2_game.nashwan && !--x2_game.nashwan)     /* $6C16 */
+		nashwan_off();
 	start_waves();
 	start_fixeds();
 	update_enemies();

@@ -465,7 +465,7 @@ static void check(int n)
 {
 	static const int carried[SH_SLOTS] = {15, 15, 8};    /* in the order of the ship's places */
 	/* level 1's shop half-way sells nothing dearer than 600, whatever the cash ($7D36) */
-	static const int goods[SH_SLOTS] = {2, 3, 4, 5, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26};
+	static const int goods[SH_SLOTS] = {2, 3, 4, 5, 6, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26};
 	static const int page2[SH_SLOTS] = {21, 22, 23, 24, 26, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 27};
 	int i;
 
