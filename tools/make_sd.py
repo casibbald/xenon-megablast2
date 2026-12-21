@@ -32,7 +32,7 @@ def main():
     with open(os.path.join(a.build, "xenon2.raw.map")) as fh:
         linker_map = fh.read()
     files = {layout.FILE_INTRO: pack.intro(a.assets, program, linker_map), layout.FILE_FRONT: pack.front(a.assets),
-             layout.FILE_GAME: pack.game(a.assets), layout.FILE_SHOP: pack.shop(a.assets, program, linker_map)}
+             layout.FILE_GAME: pack.game(a.assets, program, linker_map), layout.FILE_SHOP: pack.shop(a.assets, program, linker_map)}
     for n in range(1, 6):
         with open(os.path.join(a.build, f"level{n}.raw.pgz"), "rb") as fh:
             files[layout.FILE_LEVEL % n] = pack.level(a.assets, n, fh.read())

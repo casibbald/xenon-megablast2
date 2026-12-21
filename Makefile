@@ -41,7 +41,7 @@ f256k: $(SD)/xenon2.pgz
 $(SD)/xenon2.pgz: $(PGZ) $(TABLES) tools/make_sd.py tools/x2/pack.py tools/x2/layout.py
 	$(PYTHON) tools/make_sd.py --build build --out $(SD)
 
-$(PGZ): src/f256k_main.c src/main.c src/game.c src/game.h src/front.c src/front_draw.c src/front.h src/intro.c src/intro.h \
+$(PGZ): src/f256k_main.c src/main.c src/game.c src/arms.c src/game.h src/front.c src/front_draw.c src/front.h src/intro.c src/intro.h \
         src/shop.c src/shop.h src/pic.c src/pic_draw.c src/pic.h src/sound.c src/sound.h src/platform.h src/x2_formats.h src/gen_layout.h \
         src/gen_common.h src/gen_title.h src/gen_intro.h src/gen_shop.h src/gen_sound.h
 	mkdir -p build

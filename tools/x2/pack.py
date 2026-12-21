@@ -123,8 +123,10 @@ def front(assets):
     return pack([(L.FRONT_FONT_ADDR, font), (L.FRONT_SMALL_ADDR, small), (L.FRONT_LOGO_ADDR, logo), (L.MUSIC_ADDR, music)])
 
 
-def game(assets):
-    return pack([(L.MAIN_SPRITES_ADDR, _fit("main sprites", _read(assets, "common", "main_sprites_f256.bin"), L.MAIN_SPRITES_SIZE))])
+def game(assets, pgz, linker_map=None):
+    """The sprites every level uses, and the weapons' code (src/arms.c)."""
+    return pack([(L.MAIN_SPRITES_ADDR, _fit("main sprites", _read(assets, "common", "main_sprites_f256.bin"), L.MAIN_SPRITES_SIZE))]
+                + stage_code(pgz, L.ARMS_CODE_ADDR, "weapons", linker_map, "x2arms"))
 
 
 def tables(pgz):

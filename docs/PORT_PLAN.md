@@ -67,7 +67,7 @@ I/O and $E000-$FFFF the kernel. The port uses them like this:
 
 | Slot | Addresses | Holds |
 | --- | --- | --- |
-| 0-4 | $0280-$9FFF | The program: code, the small tables, variables, a 512-byte stack (40 KB; about 0.5 KB free with the whole of level 1, the calls into the front end, the weapons, the stars and the player of the tune and the effects in - see "Room left") |
+| 0-4 | $0280-$9FFF | The program: code, the small tables, variables, a 512-byte stack (40 KB; about 3.9 KB free with the whole of level 1, the calls into the front end, the weapons, the stars and the player of the tune and the effects in - see "Room left") |
 | 5 | $A000-$BFFF | A window on the big read-only tables, one 8 KB block at a time - or on the front end, which is code and tables in RAM block 5 (7.0 KB of 8.2) |
 | 7 | $E000-$FFFF | The kernel; f256lib maps other memory here, with interrupts off, for its far pokes |
 
@@ -150,7 +150,8 @@ not fit its place). Everything is below 512 KB, so the Jr and the K need nothing
 | `$0A000` | the front end's code, its copy of the picture routines and its own variables (RAM block 5) | 8 KB | 7.5 KB |
 | `$10000` | tiles: two Vicky tile sets; before the first level, the intro (font `$10000`, logos `$11C00` and `$1C000`, code `$1A000`, picture `$24000`); while the shop is open, the shop (code `$1A000`, pieces either side) | 90 KB | 90 KB (level 4) |
 | `$26000` | the map on show; at `$29000` the end creature's small map | 14.5 KB | all |
-| `$2A000` | the level's sprites | 80 KB | 39 KB now; all of level 4's would be 117 KB, so that level must leave some out or share frames |
+| `$2A000` | the level's sprites | 64 KB | 39 KB now; all of level 4's would be 117 KB, so that level must leave some out or share frames |
+| `$3A000` | the weapons' code (`src/arms.c`), loaded with the common sprites; `$3C000` is a block to spare | 8 KB | 3.7 KB |
 | `$3E000` | sound: the tune's three tracks for the PSG, then the effects' (three blocks taken from the level's sprites; loaded with the front end and kept) | 24 KB | 23.7 KB |
 | `$44000` | the sprites every level uses (two blocks taken from the level's sprites for the weapons' pictures) | 72 KB | 64 KB |
 | `$56000` | tables: main, paths, solid | 3 x 8 KB | 7.0, 8.0, 5.6 KB |
@@ -449,19 +450,29 @@ picture the front end uses.
   level's colours 4 to 7; a tick erases and plots only the ones that changed line.
   Being behind the tiles and sprites they show only where nothing else is, as in the
   original.
-* **Room left**: 0.5 KB of the main region is free (1.1 KB before the electro ball) with the player of the tune and
-  the effects in (the linker map's "heap" is what is left: `$9978`-`$9E00` in the
-  package's build); the front end's block has 0.5 KB, the shop's 0.3 KB. Two things
-  made the room. The arrays only the front end or only the shop uses (star positions,
-  high-score rows, the shop's monitors) have a first value, so oscar64 keeps them in
-  that code's own block and not in the main region's variables - 0.9 KB. And the
-  picture's wiping, settling and scaling (`src/pic_draw.c`, 1.4 KB), which only the
-  front end and the intro call, is compiled into each of those two blocks instead of
-  once into the main region (`f256k_main.c` includes the file twice under other
-  names). The other way round bites: a variable that main.c reads must *not* have a
-  first value in front.c - `front_music` did, lived in the front end's block, and
-  main.c read whatever table byte was at that address. More room, when it is needed:
-  game code in a block of its own, switched in through slot 5 like the shop's.
+* **Room left**: 3.9 KB of the main region, 4.4 KB of the weapons' block, 0.5 KB of
+  the front end's and 0.3 KB of the shop's (the linker map's "heap" is what is left
+  of the main region: `$8E40`-`$9E00` in the package's build). What made the room:
+  * The arrays only the front end or only the shop uses (star positions, high-score
+    rows, the shop's monitors) have a first value, so oscar64 keeps them in that
+    code's own block and not in the main region's variables - 0.9 KB. The other way
+    round bites: a variable that main.c reads must *not* have a first value in
+    front.c - `front_music` did, lived in the front end's block, and main.c read
+    whatever table byte was at that address.
+  * The picture's wiping, settling and scaling (`src/pic_draw.c`, 1.4 KB), which only
+    the front end and the intro call, is compiled into each of those two blocks
+    (`f256k_main.c` includes the file twice under other names).
+  * The weapons (`src/arms.c`, 3.7 KB: what fires, the launchers, bomb, homing
+    missiles, mine layer, electro ball, and what is fitted to the ship to draw) are a
+    block of code of their own at `$3A000`, in slot 5 only while they run. game.c
+    switches it in around each call into it (`ARMS()`: `fire_gun()`, the three
+    `move_...()` of the weapons' objects, `game_fitting()`), and the three things it
+    needs of game.c that read the level's tables - an area hit, an explosion, where a
+    homing missile's target is - go through `far_...()` functions in the main region
+    that put the tables back for the call. Everything else it calls (random numbers,
+    aiming, asking for a sound) needs no tables. In the host build the file is simply
+    the end of game.c. Checked in Foenijs with each weapon firing: 15 ticks a second,
+    no life lost to a stray jump.
 * **Effects**: recorded like the tune - the driver's effect routine (`$2CF7A`) run
   for each effect the port uses, with no tune playing - and kept as two short tracks
   each (a tone, the noise; 0.7 KB for fourteen). They play on the second PSG (every
@@ -598,8 +609,7 @@ of neighbours one DMA copy).
 2. Still to do for level 1: super Nashwan power, which its second shop sells and which
    needs the laser and the drone ported first (it fits two of one and one of the
    other for 170 ticks); the worms' debris and the end creature's twenty explosions;
-   two players; the intro's sampled music. Room for them: 0.5 KB of the main region
-   is free with the electro ball in, so game code has to move to a block of its own.
+   two players; the intro's sampled music.
 3. Run it on the real F256K and fix what the hardware shows.
 4. Levels 2-5: their own creatures and end creatures (their maps, waves and paths load
    and play now).

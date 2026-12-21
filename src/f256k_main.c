@@ -39,6 +39,9 @@
 #pragma section(x2shop, 0, , , packed)        /* the shop's code: linked for one place, kept in another (tools/x2/pack.py) */
 #pragma region(x2shop, X2_SHOP_LINK_ADDR, X2_SHOP_LINK_END, , , {x2shop})
 #pragma region(x2intro, X2_INTRO_CODE_ADDR, X2_INTRO_CODE_END, , , {x2intro})
+#pragma section(x2arms, 0, , , packed)        /* the weapons' code (arms.c), switched in for each call (game.c: ARMS()) */
+#pragma region(x2arms, X2_ARMS_CODE_ADDR, X2_ARMS_CODE_END, , , {x2arms})
+#define X2_ARMS_APART
 #define X2_LOADED_TABLES         /* gen_common.h: the main program's frames come with a level, they are not linked in */
 #include "front.h"
 #include "sound.h"
@@ -195,6 +198,8 @@ void plat_tables(uint8_t set)
 		block = X2_TABLES_INTRO_BLOCK;
 	else if (set == X2_TABLES_SHOP)
 		block = X2_TABLES_SHOP_BLOCK;
+	else if (set == X2_TABLES_ARMS)
+		block = X2_TABLES_ARMS_BLOCK;
 	POKE(MMU_MEM_BANK_0 + X2_TABLES_SLOT, block);
 }
 
@@ -811,3 +816,10 @@ void plat_front_colours(const uint8_t *rgb, uint8_t lift)
 #pragma data(x2shop)
 
 #include "shop.c"
+
+/* ---- the weapons: a block of its own, loaded with the sprites every level uses;
+ * game.c switches it in for each call into it. ---- */
+#pragma code(x2arms)
+#pragma data(x2arms)
+
+#include "arms.c"

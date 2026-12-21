@@ -24,7 +24,9 @@ RAM_END = 0x80000
 TILES_ADDR, TILES_SIZE = 0x10000, 11 * BLOCK
 MAP_ADDR, MAP_SIZE = 0x26000, 300 * 20 * 2
 BLOCK_MAP_ADDR = 0x29000
-LEVEL_SPRITES_ADDR, LEVEL_SPRITES_SIZE = 0x2A000, 10 * BLOCK
+LEVEL_SPRITES_ADDR, LEVEL_SPRITES_SIZE = 0x2A000, 8 * BLOCK
+ARMS_CODE_ADDR = 0x3A000                    # the weapons' code (src/arms.c): reads as $A000 through the slot; loaded with x2game.bin
+                                            # ($3C000: a block to spare)
 MUSIC_ADDR, MUSIC_SIZE = 0x3E000, 3 * BLOCK                # the tune's three tracks (tools/x2/sound.py), loaded with the front end
 MAIN_SPRITES_ADDR, MAIN_SPRITES_SIZE = 0x44000, 9 * BLOCK   # grows with the weapons the game gets
 TABLES_MAIN_ADDR, TABLES_PATHS_ADDR, TABLES_SOLID_ADDR = 0x56000, 0x58000, 0x5A000
@@ -86,7 +88,7 @@ def check():
     """Nothing overlaps and nothing is beyond 512 KB."""
     spans = sorted([
         (TILES_ADDR, TILES_SIZE, "tiles"), (MAP_ADDR, MAP_SIZE, "map"), (BLOCK_MAP_ADDR, 22 * 28 * 2, "block map"),
-        (LEVEL_SPRITES_ADDR, LEVEL_SPRITES_SIZE, "level sprites"), (MUSIC_ADDR, MUSIC_SIZE, "music"),
+        (LEVEL_SPRITES_ADDR, LEVEL_SPRITES_SIZE, "level sprites"), (ARMS_CODE_ADDR, BLOCK, "weapons code"), (MUSIC_ADDR, MUSIC_SIZE, "music"),
         (MAIN_SPRITES_ADDR, MAIN_SPRITES_SIZE, "main sprites"),
         (TABLES_MAIN_ADDR, BLOCK, "main tables"), (TABLES_PATHS_ADDR, BLOCK, "paths tables"),
         (TABLES_SOLID_ADDR, BLOCK, "solid tables"), (MAP_COPY_ADDR, MAP_SIZE, "map copy"),
@@ -107,6 +109,8 @@ def check():
     if (SHOP_CODE_ADDR % 0x10000 != SLOT_ADDR or SHOP_LINK_ADDR % 0x10000 != SLOT_ADDR or SHOP_LINK_ADDR == INTRO_CODE_ADDR or SHOP_DATA[0][0] < TILES_ADDR or SHOP_DATA[0][1] > SHOP_CODE_ADDR
             or SHOP_DATA[1][0] < SHOP_CODE_ADDR + BLOCK or SHOP_DATA[1][1] > TILES_ADDR + TILES_SIZE or SHOP_WINDOW > 208 * 54):
         raise ValueError("layout: the shop's pieces do not fit")
+    if ARMS_CODE_ADDR % 0x10000 != SLOT_ADDR:
+        raise ValueError("layout: the weapons' code does not read as the slot's address")
     for addr in (TABLES_MAIN_ADDR, TABLES_PATHS_ADDR, TABLES_SOLID_ADDR):
         if addr % BLOCK:
             raise ValueError("layout: a table block is not on a block boundary")
@@ -142,6 +146,8 @@ def write_header(path):
         d("X2_INTRO_FULL_ADDR", a(INTRO_FULL_ADDR), "the logos at full size"), d("X2_INTRO_PICTURE_ADDR", a(INTRO_PICTURE_ADDR)),
         d("X2_INTRO_CODE_ADDR", f"0x{INTRO_CODE_ADDR:x}"), d("X2_INTRO_CODE_END", f"0x{INTRO_CODE_ADDR + BLOCK:x}"),
         d("X2_TABLES_INTRO_BLOCK", f"0x{INTRO_CODE_ADDR // BLOCK:x}"), "",
+        d("X2_ARMS_CODE_ADDR", f"0x{ARMS_CODE_ADDR:x}", "the weapons' code"), d("X2_ARMS_CODE_END", f"0x{ARMS_CODE_ADDR + BLOCK:x}"),
+        d("X2_TABLES_ARMS_BLOCK", f"0x{ARMS_CODE_ADDR // BLOCK:x}"), "",
         "/* the front end */",
         d("X2_FRONT_BITMAP_ADDR", a(FRONT_BITMAP_ADDR), "320 x 240, one byte a pixel"),
         d("X2_FRONT_FONT_ADDR", a(FRONT_FONT_ADDR)), d("X2_FRONT_SMALL_ADDR", a(FRONT_SMALL_ADDR)), d("X2_FRONT_LOGO_ADDR", a(FRONT_LOGO_ADDR)),

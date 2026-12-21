@@ -51,6 +51,7 @@ void    plat_star(uint16_t x, uint8_t was, uint8_t y, uint8_t colour);   /* behi
 #define X2_TABLES_SOLID  3
 #define X2_TABLES_INTRO  4     /* the intro (intro.h), likewise */
 #define X2_TABLES_SHOP   5     /* the shop (shop.h), likewise, while the shop is loaded */
+#define X2_TABLES_ARMS   6     /* the weapons' code (arms.c), likewise */
 void    plat_tables(uint8_t set);
 #ifdef X2_TEST_TABLES             /* host test: reached through a pointer, so the test can fence the set off */
 extern const struct x2_frame *x2_test_main_frames;
