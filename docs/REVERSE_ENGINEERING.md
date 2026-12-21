@@ -428,6 +428,17 @@ sheets are in memory order and mostly unnamed.
   the side shot and the double shot, the last four at level 2; when `$CA2` has run
   down (`$6C16`, with a bar drawn by `$6B94`) `$6C68` removes them and puts the old
   ones back. So it needs the laser and the drone.
+* **Drone** (item 19, weapon `$2C`, fitted by `$579C` at the rear, update `$454A`;
+  decoded, not ported): it rides where the electro ball rests (25 lines below `$46C`)
+  and never leaves. While fire is held it lets go a ring of small shots every sixth
+  tick (`$28` counts down from 6): four at level 0, eight at level 1, twelve at level
+  2 (lists at `$45D4`, `$45F6`, `$4638` through `$45C8`: for each shot where it starts
+  from the drone and how far it goes a tick - 6 or 8 along the axes, 6 or 7/4 on the
+  diagonals). The shots are not objects: a table of 80 at `$3CF5C` (x, y, step x, step
+  y; x negative = free; cleared at `$746E` and `$754A`). `$6A1C` moves them each tick,
+  frees one that leaves 0-315 x 0-187, lets the creature at its place (`$3950`) have
+  `$7AF2` (1) and frees it, or else draws it straight into the screen as a dot three
+  pixels square, its corners in colour 5 and the rest in colour 7.
 * **Electro ball** (item 11, weapon `$4C`, `$584A`, `$469A`; at the rear instead of
   what is there, one level): nine pictures in turn (`$31F2`). It rides 25 lines below
   where the ship was four ticks ago (`$46C`: the last four of the ship's places

@@ -608,7 +608,10 @@ of neighbours one DMA copy).
    game core can deliver; the goodbye after level 5. Held fire repeats, and autofire.
 2. Still to do for level 1: super Nashwan power, which its second shop sells and which
    needs the laser and the drone ported first (it fits two of one and one of the
-   other for 170 ticks); the worms' debris and the end creature's twenty explosions;
+   other for 170 ticks). The drone's shots are up to 80 dots drawn into the screen,
+   more than there are sprites: on the F256 they would be 3 x 3 fills of the bitmap
+   behind the scenery (the stars' layer), and their hit tests have to be cheap (80
+   points against every creature's box each tick is too much for a 6502 as it stands); the worms' debris and the end creature's twenty explosions;
    two players; the intro's sampled music.
 3. Run it on the real F256K and fix what the hardware shows.
 4. Levels 2-5: their own creatures and end creatures (their maps, waves and paths load
