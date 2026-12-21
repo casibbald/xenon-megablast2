@@ -136,6 +136,8 @@ static void shop(uint8_t kind)
 	plat_tables(X2_TABLES_MAIN);
 	plat_shop_leave(kind == X2_SHOP_MID);
 	stars_fresh = 1;
+	if (kind == X2_SHOP_MID && front_music)      /* $7DB2: play goes on, with the tune from its start */
+		sound_music(X2_MUSIC_GAME);
 }
 
 int main(int argc, char *argv[])
