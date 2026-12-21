@@ -76,8 +76,8 @@ WHAT SHOULD HAPPEN
       the high-score table take turns, and the tune plays.  Space goes on (the
       tune dies away).
    4. A menu: one player, two players, music.  Up and down move; space on
-      ONE PLAYER starts, space on MUSIC turns the tune in the game on or off.
-      (Two players is not in yet.)
+      ONE PLAYER or TWO PLAYERS starts, space on MUSIC turns the tune in the
+      game on or off.  Two players take turns: a lost life passes the turn.
    5. "LOADING LEVEL 1", then "GET READY PLAYER 1".  Space starts the level.
    6. Level 1: the tune starts again, a little quieter, with sound effects
       over it.  The scenery scrolls
@@ -107,7 +107,6 @@ KNOWN GAPS - no need to report these
   * No music in the intro, and the shop's doors make no sound.  The tune's
     bass is an octave higher in places than on the Atari ST (the F256's PSG
     cannot go as low).
-  * One player only.
   * The shop says "THAT ITEM IS OUT OF STOCK" for a few items.
 
 

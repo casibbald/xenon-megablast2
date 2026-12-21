@@ -478,6 +478,52 @@ static void lose_life(void)
 
 /* $7C94: the player took the offer to continue: three lives, no score, and on from
  * the restart point. */
+void game_player_save(struct x2_player *p)
+{
+	uint8_t i;
+
+	p->score = x2_game.score;
+	p->cash = x2_game.saved_cash;
+	p->x = x2_game.checkpoint_x;
+	p->scroll = x2_game.checkpoint_scroll;
+	p->lives = x2_game.lives;
+	p->level = x2_game.level;
+	p->midway_done = x2_game.midway_done;
+	p->speedup = x2_game.speedup;
+	p->autofire = x2_game.autofire;
+	p->protection = x2_game.protection;
+	for (i = 0; i < X2_SLOTS; i++)
+	{
+		p->weapon[i] = x2_game.saved_weapon[i];
+		p->power[i] = x2_game.saved_power[i];
+	}
+}
+
+/* (The level starts afresh for him: what he destroyed of its scenery is back, and the
+ * end creature has all its energy.  The original keeps a copy of the level for each
+ * player, $73EA.) */
+void game_player_load(const struct x2_player *p)
+{
+	uint8_t i;
+
+	enter_level(p->level);
+	x2_game.score = p->score;
+	x2_game.lives = p->lives;
+	x2_game.midway_done = p->midway_done;
+	x2_game.speedup = p->speedup;
+	x2_game.autofire = p->autofire;
+	x2_game.protection = p->protection;
+	x2_game.saved_cash = p->cash;
+	x2_game.checkpoint_x = p->x;
+	x2_game.checkpoint_scroll = p->scroll;
+	for (i = 0; i < X2_SLOTS; i++)
+	{
+		x2_game.saved_weapon[i] = p->weapon[i];
+		x2_game.saved_power[i] = p->power[i];
+	}
+	resume();
+}
+
 void game_continue(void)
 {
 	x2_game.lives = X2_LIVES;

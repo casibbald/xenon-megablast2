@@ -434,7 +434,7 @@ int main(int argc, char *argv[])
 	start = frames;
 	fire_at = 300;
 	begin(fire_once);
-	front_get_ready();
+	front_get_ready(1);
 	expect("frames", frames - start, fire_at + 1 + 16 + 5);
 
 	printf("game end with 12345 points: a name, then continue\n");

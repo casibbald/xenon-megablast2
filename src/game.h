@@ -332,6 +332,21 @@ void    game_start_level(uint8_t level);              /* a new game */
 void    game_enter_level(uint8_t level);              /* the next level of a game */
 void    game_tick(uint8_t pad);
 void    game_resume_at(int16_t x, uint16_t scroll);  /* as after losing a life */
+/* Two players take turns ($428): what a player comes back with when the turn is his
+ * again - where the level restarts, and the ship as it restarts there. */
+struct x2_player
+{
+	uint32_t score, cash;
+	int16_t  x;                  /* the restart point */
+	uint16_t scroll;
+	uint8_t  lives;              /* 0: out of the game */
+	uint8_t  level, midway_done;
+	uint8_t  speedup, autofire, protection;
+	uint8_t  weapon[X2_SLOTS], power[X2_SLOTS];
+};
+void    game_player_save(struct x2_player *p);       /* the player whose turn it was: call when play has just resumed after his
+                                                      * lost life (or is about to begin) */
+void    game_player_load(const struct x2_player *p); /* the turn is his: his level entered afresh, play resumed at his restart point */
 void    game_continue(void);                         /* after the last life: three more, score 0, on from the restart point */
 /* for the shop (shop.c) */
 uint8_t game_shop_carried(uint8_t slot, uint8_t *level);   /* what is in a place and can be sold: an X2_ITEM_*, 0 = nothing */

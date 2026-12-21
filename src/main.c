@@ -136,9 +136,14 @@ static void draw_objects(void)
 /* Calls into the front end are made with its set of tables in reach (platform.h). */
 #define FRONT(call) do { plat_tables(X2_TABLES_FRONT); call; plat_tables(X2_TABLES_MAIN); } while (0)
 
+/* Two players ($422, $428): each has what he restarts with put by while the other
+ * plays; the turn changes with every lost life, as long as the other has lives. */
+static struct x2_player players[2];
+static uint8_t turn, loaded;         /* whose turn; the level that is in memory */
+
 static void get_ready(void)
 {
-	FRONT(front_get_ready(); front_leave());
+	FRONT(front_get_ready(turn + 1); front_leave());
 	if (front_music)                             /* $7A18, $7EEE: the tune from its start */
 		sound_music(X2_MUSIC_GAME);
 	x2_game.resumed = 0;
@@ -149,8 +154,6 @@ static void get_ready(void)
  * screen meanwhile; then "GET READY PLAYER 1". */
 static void enter(uint8_t level, uint8_t new_game)
 {
-	static uint8_t loaded;
-
 	if (loaded != level)
 		FRONT(front_loading(level, 0));
 	if (new_game)
@@ -161,6 +164,29 @@ static void enter(uint8_t level, uint8_t new_game)
 		FRONT(front_loading(level, 1));
 	loaded = level;
 	get_ready();
+}
+
+/* The other player's turn, if he is still in the game: 1 if it is his now. */
+static uint8_t next_player(void)
+{
+	uint8_t level;
+
+	if (front_players != 2)
+		return 0;
+	game_player_save(&players[turn]);
+	if (x2_game.game_over)
+		players[turn].lives = 0;
+	if (!players[turn ^ 1].lives)
+		return 0;
+	turn ^= 1;
+	level = players[turn].level;
+	if (loaded != level)
+		FRONT(front_loading(level, 0));
+	game_player_load(&players[turn]);
+	if (loaded != level)
+		FRONT(front_loading(level, 1));
+	loaded = level;
+	return 1;
 }
 
 /* $7CF8: the shop, half-way through a level and after it.  It is a stage of its own:
@@ -194,7 +220,10 @@ int main(int argc, char *argv[])
 	for (;;)                                     /* $798A */
 	{
 		FRONT(front_title(); front_select());
+		turn = 0;
 		enter(1, 1);
+		game_player_save(&players[0]);           /* the second player starts as the first does */
+		players[1] = players[0];
 		do                                       /* $7A58 */
 		{
 			game_tick(plat_read_pad());
@@ -213,6 +242,8 @@ int main(int argc, char *argv[])
 				FRONT(on = front_game_end(x2_game.score));
 				if (on)
 					game_continue();
+				else if (next_player())              /* he is out; the other plays on */
+					on = 1;
 			}
 			else if (x2_game.shop_due)           /* the ship has passed the midway line */
 				shop(X2_SHOP_MID);
@@ -236,7 +267,10 @@ int main(int argc, char *argv[])
 					enter(x2_game.level + 1, 0);
 			}
 			if (x2_game.resumed)                 /* a life was lost: the scene at the restart point is ready */
+			{
+				next_player();                   /* ($7D72) */
 				get_ready();
+			}
 			plat_wait_frames(X2_FRAMES_PER_TICK);
 		}
 		while (on);

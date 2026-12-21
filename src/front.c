@@ -367,9 +367,11 @@ void front_loading(uint8_t level, uint8_t done)
 }
 
 /* $7622 */
-void front_get_ready(void)
+void front_get_ready(uint8_t player)
 {
-	front_message(FRONT_LINE(X2_TEXT_GET_READY), 1);
+	front_copy_line(X2_TEXT_GET_READY);
+	front_buffer[18] = (char)('0' + player);
+	front_message(front_buffer, 1);
 }
 
 #ifdef X2_LAST_LEVEL

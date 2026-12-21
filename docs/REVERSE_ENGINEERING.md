@@ -715,7 +715,11 @@ of section 4.)
   fitted again (`$755E`) and play resumes through `$76B0`, so "GET READY PLAYER 1"
   comes next.
 * Two players take turns (`$428` is whose turn, `$A03`/`$A04` who is still in the
-  game); that is not decoded further.
+  game). At the start (`$741E`) the second player's state is set up like the first's
+  and `$765A` exchanges the two; each has a copy of the level's changing data of his
+  own (`$73EA`). After a lost life `$7D72` passes the turn if the menu chose two
+  players. Not decoded further than that; the port keeps for each player what he
+  restarts with and enters his level afresh when the turn is his.
 
 ### Collision
 

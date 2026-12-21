@@ -1331,6 +1331,40 @@ static int nashwan(void)
 	return bad;
 }
 
+/* Two players: what one restarts with is put by and comes back when the turn is his. */
+static int two_players(void)
+{
+	struct x2_player a, b;
+	int bad = 0;
+
+	fresh();
+	game_shop_buy(X2_ITEM_REAR_SHOT);
+	game_shop_done();
+	x2_game.score = 1234;
+	x2_game.lives = 2;
+	x2_game.checkpoint_scroll = x2_game.scroll_y;
+	game_player_save(&a);
+	x2_game.score = 99;
+	x2_game.lives = 1;
+	x2_game.saved_weapon[X2_SLOT_REAR] = 0;
+	x2_game.saved_cash = 700;
+	x2_game.checkpoint_scroll = X2_SCROLL_START;
+	x2_game.midway_done = 1;
+	game_player_save(&b);
+	game_player_load(&a);
+	if (x2_game.score != 1234 || x2_game.lives != 2 || x2_game.weapon[X2_SLOT_REAR] != X2_ITEM_REAR_SHOT || !x2_game.resumed
+	    || x2_game.scroll_y != a.scroll || x2_game.midway_done || x2_game.level != level_no)
+		bad |= 1;
+	game_player_load(&b);
+	if (x2_game.score != 99 || x2_game.lives != 1 || x2_game.weapon[X2_SLOT_REAR] || x2_game.cash != 700
+	    || x2_game.scroll_y != X2_SCROLL_START || !x2_game.midway_done)
+		bad |= 2;
+	x2_game.resumed = 0;
+	x2_game.midway_done = 0;
+	x2_game.cash = x2_game.saved_cash = 0;
+	return bad;
+}
+
 static void fire_and_shop(void)
 {
 	const struct x2_level_data *lv = levels[level_no - 1];
@@ -1389,6 +1423,11 @@ static void fire_and_shop(void)
 		bad = stars() << 27;
 	if (!bad)
 		bad = sounds() << 20;
+	if (!bad && (t = two_players()) != 0)
+	{
+		printf("two players: checks %d\n", t);
+		bad = 1 << 24;
+	}
 	if (!bad && (t = nashwan()) != 0)
 	{
 		printf("drone, laser, super Nashwan power: checks %d\n", t);
