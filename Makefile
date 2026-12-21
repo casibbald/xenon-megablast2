@@ -10,7 +10,8 @@ LEVELS  := 1 2 3 4 5
 TABLES  := $(foreach n,$(LEVELS),build/level$(n).raw.pgz)
 SD      := build/sd
 
-PKG     := build/package
+PKG     ?= build/package
+X2_DEFS ?=
 
 .PHONY: deps toolchain extract assets f256k probe package upload check test
 deps:
@@ -32,8 +33,8 @@ $(SD)/xenon2.pgz: $(PGZ) $(TABLES) tools/make_sd.py tools/x2/pack.py tools/x2/la
 	python3 tools/make_sd.py --build build --out $(SD)
 
 $(PGZ): src/f256k_main.c src/main.c src/game.c src/game.h src/front.c src/front_draw.c src/front.h src/intro.c src/intro.h \
-        src/shop.c src/shop.h src/pic.c src/pic.h src/platform.h src/x2_formats.h src/gen_layout.h src/gen_common.h src/gen_title.h \
-        src/gen_intro.h src/gen_shop.h
+        src/shop.c src/shop.h src/pic.c src/pic.h src/sound.c src/sound.h src/platform.h src/x2_formats.h src/gen_layout.h \
+        src/gen_common.h src/gen_title.h src/gen_intro.h src/gen_shop.h src/gen_sound.h
 	mkdir -p build
 	$(OSCAR64) -tm=f256k -n -i=$(F256LIB) -o=build/xenon2.raw.pgz $<
 	python3 tools/pgz_split.py build/xenon2.raw.pgz $@
@@ -54,7 +55,7 @@ build/probe.pgz: tests/f256k_probe.c
 # it is built to stop after level 1 (X2_LAST_LEVEL).
 package: $(SD)/xenon2.pgz build/probe.pgz
 	mkdir -p $(PKG)
-	$(OSCAR64) -tm=f256k -n -i=$(F256LIB) -dX2_LAST_LEVEL=1 -o=$(PKG)/xenon2.raw.pgz src/f256k_main.c
+	$(OSCAR64) -tm=f256k -n -i=$(F256LIB) -dX2_LAST_LEVEL=1 $(X2_DEFS) -o=$(PKG)/xenon2.raw.pgz src/f256k_main.c
 	python3 tools/pgz_split.py $(PKG)/xenon2.raw.pgz $(PKG)/xenon2.pgz
 	python3 tools/make_package.py --build build --package $(PKG)
 
@@ -64,7 +65,7 @@ upload: $(PGZ)
 
 # Host-compiler syntax pass over the portable core (no F256K headers needed).
 check:
-	$(HOSTCC) -std=c99 -Wall -Wextra -pedantic -fsyntax-only -Isrc src/game.c src/main.c src/front.c src/front_draw.c src/pic.c src/intro.c src/shop.c
+	$(HOSTCC) -std=c99 -Wall -Wextra -pedantic -fsyntax-only -Isrc src/game.c src/main.c src/front.c src/front_draw.c src/pic.c src/intro.c src/shop.c src/sound.c
 
 # Run the portable core on the host against every level's map and check the collision rule;
 # then the front end and the intro, every frame of them against the original's way of drawing.
@@ -78,3 +79,5 @@ test:
 	build/intro_test extracted/assets/intro
 	$(HOSTCC) -std=c99 -Wall -Wextra -pedantic -O2 -Isrc -o build/shop_test tests/shop_test.c src/game.c src/pic.c
 	build/shop_test extracted/assets/shop extracted/bin
+	$(HOSTCC) -std=c99 -Wall -Wextra -pedantic -O2 -o build/sound_test tests/sound_test.c src/sound.c
+	build/sound_test extracted/assets/common

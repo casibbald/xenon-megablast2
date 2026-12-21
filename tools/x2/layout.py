@@ -24,7 +24,8 @@ RAM_END = 0x80000
 TILES_ADDR, TILES_SIZE = 0x10000, 11 * BLOCK
 MAP_ADDR, MAP_SIZE = 0x26000, 300 * 20 * 2
 BLOCK_MAP_ADDR = 0x29000
-LEVEL_SPRITES_ADDR, LEVEL_SPRITES_SIZE = 0x2A000, 13 * BLOCK
+LEVEL_SPRITES_ADDR, LEVEL_SPRITES_SIZE = 0x2A000, 10 * BLOCK
+MUSIC_ADDR, MUSIC_SIZE = 0x3E000, 3 * BLOCK                # the tune's three tracks (tools/x2/sound.py), loaded with the front end
 MAIN_SPRITES_ADDR, MAIN_SPRITES_SIZE = 0x44000, 9 * BLOCK   # grows with the weapons the game gets
 TABLES_MAIN_ADDR, TABLES_PATHS_ADDR, TABLES_SOLID_ADDR = 0x56000, 0x58000, 0x5A000
 MAP_COPY_ADDR = 0x5C000                     # 12,000 bytes; the rest of its two blocks is free
@@ -85,7 +86,8 @@ def check():
     """Nothing overlaps and nothing is beyond 512 KB."""
     spans = sorted([
         (TILES_ADDR, TILES_SIZE, "tiles"), (MAP_ADDR, MAP_SIZE, "map"), (BLOCK_MAP_ADDR, 22 * 28 * 2, "block map"),
-        (LEVEL_SPRITES_ADDR, LEVEL_SPRITES_SIZE, "level sprites"), (MAIN_SPRITES_ADDR, MAIN_SPRITES_SIZE, "main sprites"),
+        (LEVEL_SPRITES_ADDR, LEVEL_SPRITES_SIZE, "level sprites"), (MUSIC_ADDR, MUSIC_SIZE, "music"),
+        (MAIN_SPRITES_ADDR, MAIN_SPRITES_SIZE, "main sprites"),
         (TABLES_MAIN_ADDR, BLOCK, "main tables"), (TABLES_PATHS_ADDR, BLOCK, "paths tables"),
         (TABLES_SOLID_ADDR, BLOCK, "solid tables"), (MAP_COPY_ADDR, MAP_SIZE, "map copy"),
         (FRONT_BITMAP_ADDR, 320 * 240, "picture"),
@@ -121,7 +123,8 @@ def write_header(path):
         d("X2_MAP_COPY_ADDR", a(MAP_COPY_ADDR), "the map as loaded; copied to X2_MAP_ADDR when a level is entered"),
         d("X2_MAP_BYTES", MAP_SIZE),
         d("X2_BLOCK_MAP_ADDR", a(BLOCK_MAP_ADDR), "a small second tile map"),
-        d("X2_LEVEL_SPRITES_ADDR", a(LEVEL_SPRITES_ADDR)), d("X2_MAIN_SPRITES_ADDR", a(MAIN_SPRITES_ADDR)), "",
+        d("X2_LEVEL_SPRITES_ADDR", a(LEVEL_SPRITES_ADDR)), d("X2_MAIN_SPRITES_ADDR", a(MAIN_SPRITES_ADDR)),
+        d("X2_MUSIC_ADDR", a(MUSIC_ADDR), "the tune's tracks (gen_sound.h)"), "",
         "/* read-only tables in 8 KB blocks, one at a time in an MMU slot (platform.h) */",
         d("X2_TABLES_SLOT", TABLES_SLOT),
         d("X2_TABLES_MAIN_BLOCK", f"0x{TABLES_MAIN_ADDR // BLOCK:x}"), d("X2_TABLES_PATHS_BLOCK", f"0x{TABLES_PATHS_ADDR // BLOCK:x}"),

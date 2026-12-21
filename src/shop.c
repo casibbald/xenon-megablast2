@@ -45,7 +45,7 @@ struct sh_slot
 	uint8_t on;                  /* what the screen has there: 0 interference, 1 a monitor that is on, 2 the cover */
 };
 
-static struct sh_slot sh_tv[SH_SLOTS];       /* (a variable named as its struct stops oscar64 dead) */
+static struct sh_slot sh_tv[SH_SLOTS] = {{0}};   /* (a variable named as its struct stops oscar64 dead; a first value keeps it in the shop's block) */
 static uint16_t sh_seed;
 static uint8_t sh_open, sh_shut;             /* $4EC, $4EE: how far his doors and the shutter are closed */
 static uint8_t sh_top, sh_bottom;            /* the lines of his window that show between the doors */
@@ -57,7 +57,7 @@ static uint8_t sh_text_col, sh_text_y;       /* $4F6 in 4 pixels, $4F8 */
 static uint8_t sh_pad, sh_fire, sh_repeat;   /* $A00, $A01, $11644 */
 static int16_t sh_offer;                     /* $114A8: the price named, -1 = none */
 static uint8_t sh_asked, sh_chosen, sh_last; /* the monitor fire was pressed on; $114AA: the one the price is for; $10C84 */
-static char sh_words[X2_SHOP_LONGEST + 1];   /* what he is saying */
+static char sh_words[X2_SHOP_LONGEST + 1] = {0};   /* what he is saying */
 
 static uint8_t sh_random(void)
 {

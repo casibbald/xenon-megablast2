@@ -67,7 +67,7 @@ I/O and $E000-$FFFF the kernel. The port uses them like this:
 
 | Slot | Addresses | Holds |
 | --- | --- | --- |
-| 0-4 | $0280-$9FFF | The program: code, the small tables, variables, a 512-byte stack (40 KB; about 100 bytes free with the whole of level 1, the calls into the front end, the weapons and the stars in - see "Room left") |
+| 0-4 | $0280-$9FFF | The program: code, the small tables, variables, a 512-byte stack (40 KB; about 260 bytes free with the whole of level 1, the calls into the front end, the weapons, the stars and the tune's player in - see "Room left") |
 | 5 | $A000-$BFFF | A window on the big read-only tables, one 8 KB block at a time - or on the front end, which is code and tables in RAM block 5 (7.0 KB of 8.2) |
 | 7 | $E000-$FFFF | The kernel; f256lib maps other memory here, with interrupts off, for its far pokes |
 
@@ -147,10 +147,11 @@ not fit its place). Everything is below 512 KB, so the Jr and the K need nothing
 
 | Address | Holds | Room | Most used |
 | --- | --- | --- | --- |
-| `$0A000` | the front end's code (RAM block 5) | 8 KB | 5.4 KB |
+| `$0A000` | the front end's code and its own variables (RAM block 5) | 8 KB | 6.0 KB |
 | `$10000` | tiles: two Vicky tile sets; before the first level, the intro (font `$10000`, logos `$11C00` and `$1C000`, code `$1A000`, picture `$24000`); while the shop is open, the shop (code `$1A000`, pieces either side) | 90 KB | 90 KB (level 4) |
 | `$26000` | the map on show; at `$29000` the end creature's small map | 14.5 KB | all |
-| `$2A000` | the level's sprites | 104 KB | 39 KB now; all of level 4's would be 117 KB, 13 KB too many, so that level must leave some out or share frames |
+| `$2A000` | the level's sprites | 80 KB | 39 KB now; all of level 4's would be 117 KB, so that level must leave some out or share frames |
+| `$3E000` | the tune: three tracks for the PSG (three blocks taken from the level's sprites; loaded with the front end and kept) | 24 KB | 23.0 KB |
 | `$44000` | the sprites every level uses (two blocks taken from the level's sprites for the weapons' pictures) | 72 KB | 64 KB |
 | `$56000` | tables: main, paths, solid | 3 x 8 KB | 7.0, 8.0, 5.6 KB |
 | `$5C000` | the map as it was loaded | 16 KB | 12 KB |
@@ -448,11 +449,47 @@ picture the front end uses.
   level's colours 4 to 7; a tick erases and plots only the ones that changed line.
   Being behind the tiles and sprites they show only where nothing else is, as in the
   original.
-* **Room left**: the main region is full - 116 bytes free with the stars in (the
-  linker map's "bss" section ends at `$9D8C` of `$9E00`; an earlier figure here of
-  1.7 KB was a misreading of the map). Anything more - sound, the seven items that
+* **Room left**: the main region is nearly full - about 260 bytes free with the
+  tune's player in (the linker map's "bss" section ends at `$9CF6` of `$9E00`; 240 in
+  the package's build). What made room for the player: the arrays only the front end
+  or only the shop uses (star positions, high-score rows, the shop's monitors) now have
+  a first value, so oscar64 keeps them in that code's own block and not in the main
+  region's variables - 0.9 KB. Anything more - sound effects, the seven items that
   remain, two players - needs game code moved out to a block of its own, switched in
   through slot 5 like the shop's, first.
+* **Music** (`src/sound.c`, `tools/x2/sound.py`): the tune is not transcribed but
+  recorded. The exporter runs the original's own driver (init `$2CF42`, frame routine
+  `$2CF50`) under an emulated 68000 (unicorn) and notes what it leaves in the YM2149's
+  registers each frame, for the lead-in (2,694 frames) and one turn of the part that
+  repeats (7,869). That is turned into what a PSG (SN76489, which every F256 has)
+  should be doing in each frame - the YM's channels B and C are its two tones, the
+  noise (channel A, the percussion) is the PSG's noise clocked by its third tone, which
+  is kept silent - and packed as three tracks of frame commands (wait, set attenuation,
+  set period and attenuation, repeat an earlier stretch, jump back): 23.0 KB for what
+  would be 95 KB as plain frames. What does not carry over: the PSG's lowest note is
+  109 Hz, so bass notes below that are an octave up (3,193 of the 10,563 frames); its
+  volume steps are 2 dB to the YM's 3; and the noise that steps faster than can be
+  heard (the hi-hat) is stepped at a rate an emulator can also make and lowered to
+  match (`psg_noise()`). `tests/sound_test.c` checks the player against the recorded
+  frames for the lead-in and three turns, in play (quieter, as the original's volume 12
+  to the title's 15) and dying away.
+* The player runs fifty times a second and nothing in the program runs on an
+  interrupt, so `plat_sound_poll()` is called wherever time is spent: in
+  `plat_wait_frames()`'s loop (which no longer uses a kernel timer event - it watches
+  the kernel's frame count), between the parts of a game tick, every eighth DMA
+  operation and every eighth star of the front end. It calls the player in five of
+  every six display frames. Measured in Foenijs (K2 and Jr): the bytes sent to the
+  chip equal the host player's (first 20,000 at the title, 5,000 in play); a poll
+  finds one frame gone by about three times in four and two otherwise, at the title
+  and in play; the game still runs 15.0 ticks a second.
+* Two things oscar64 (f256k-support, 9f73d35) did with this code, found only in the
+  emulator because the host tests compile it with another compiler: `f(a) | f(a + 1)
+  << 8` lost the first call's result (`snd_word()` now fetches the high byte first
+  into a variable; the listing in `build/xenon2.raw.asm` shows what was made of it);
+  and a build that differs in anything - here a debugging option - moves the main
+  region's functions, so the intro's and the shop's code in the stage files, which
+  call them, must come from the same compilation (`make package` and `make f256k`
+  see to that; mixing their files does not work).
 * A frame is one of the game's ticks (four display frames; the original's three at 50
   Hz). Measured in Foenijs: 14.95 frames a second while he talks.
 * With held fire now repeating as in the original, the game's own behaviour changed
@@ -494,7 +531,8 @@ of neighbours one DMA copy).
 * Logo frames last four display frames (the original's three at 50 Hz), text frames
   one. Measured in Foenijs: 66 ms a logo frame, 16.6 ms a text frame.
 * Fire ends the intro at once. The last screen stays 100 frames, where the original
-  waits for the game to be loaded, and "INSERT OTHER DISK" is left out. No music yet.
+  waits for the game to be loaded, and "INSERT OTHER DISK" is left out. The tune starts
+  with the title and dies away when fire leaves it (`$82E2`, `$86D0`).
 * `tests/intro_test.c` draws every frame the original's way and in its order - zooming
   thing pixel by pixel through the 32-bit masks, then the text ORed in - and compares
   it with the port's picture (835 frames), and counts the frames at each scale against
@@ -533,10 +571,11 @@ of neighbours one DMA copy).
    the two music logos. The shop, half-way through a level and after it, with what the
    game core can deliver; the goodbye after level 5. Held fire repeats, and autofire.
 2. Still to do for level 1: the two items its shops are out of (super Nashwan power,
-   electro ball), sound; two players. Before any of them: game code out of the main
-   region, which is full.
+   electro ball), sound effects (the tune plays); two players. Before any of them: game
+   code out of the main region, which is nearly full.
 3. Run it on the real F256K and fix what the hardware shows.
 4. Levels 2-5: their own creatures and end creatures (their maps, waves and paths load
    and play now).
 5. Bevy front end on the same data.
-6. Music (needs the YM driver decoded or run under emulation).
+6. Sound effects (the driver's `$2CF7A`, 47 of them: to be recorded the way the tune
+   was), and the intro's sampled music.

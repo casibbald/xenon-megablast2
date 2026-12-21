@@ -41,13 +41,14 @@
 #pragma region(x2intro, X2_INTRO_CODE_ADDR, X2_INTRO_CODE_END, , , {x2intro})
 #define X2_LOADED_TABLES         /* gen_common.h: the main program's frames come with a level, they are not linked in */
 #include "front.h"
+#include "sound.h"
+#include "gen_sound.h"
 #include "intro.h"
 
 #define X2_CLUT        0
 #define X2_FLASH_CLUT  1         /* every colour is the flash colour */
 #define X2_CLUT_COLORS 17        /* entry 0 transparent + 16 ST colours */
 #define X2_SLOT        ((byte *)(X2_TABLES_SLOT * 0x2000u))   /* where the block in the window is read and written */
-#define X2_TIMER_COOKIE 0x58
 /* VKY_MSTR_CTRL_0: bit 0 TEXT, bit 1 OVERLAY, bit 2 GRAPH, bit 4 TILE, bit 5 SPRITE.  f256lib's
  * platformSetGraphicMode() uses a bit layout shifted by one and leaves GRAPH off. */
 #define X2_VIDEO_MODE  0x3f      /* text overlaid on tiles and sprites, and a bitmap behind them for the stars */
@@ -56,6 +57,7 @@ static byte key_pad;             /* keyboard as a virtual joystick */
 static byte key_hit;             /* keys that went down since the pad was last read: a short tap still counts */
 static byte joy_pad;
 static byte frame_mark;          /* frame count at which the last wait ended */
+static byte frame_now;           /* the kernel's frame count when plat_sound_poll() last looked */
 
 static struct x2_level_data level_head;   /* the loaded level's struct, copied out of its block of tables */
 static byte level_loaded, game_loaded;    /* which level's file is in memory; whether the common sprites are */
@@ -482,27 +484,67 @@ static void handle_input_event(void)
  * longer than the frames, the wait is for the next frame. */
 void plat_wait_frames(uint8_t frames)
 {
-	struct timer_t t;
-	byte now = kernelGetTimerAbsolute(TIMER_FRAMES);
-
+	plat_sound_poll();
 	frame_mark += frames;
-	if ((byte)(frame_mark - now - 1) >= frames)
-		frame_mark = now + 1;
-	t.units = TIMER_FRAMES;
-	t.cookie = X2_TIMER_COOKIE;
-	t.absolute = frame_mark;
-	kernelSetTimer(&t);
-	for (;;)
+	if ((byte)(frame_mark - frame_now - 1) >= frames)
+		frame_mark = frame_now + 1;
+	while (frame_now != frame_mark)
 	{
-		kernelNextEvent();
-		if (kernelEventData.type == kernelEvent(timer.EXPIRED))
-		{
-			if (kernelEventData.u.timer.cookie == X2_TIMER_COOKIE)
-				return;
-		}
-		else
-			handle_input_event();
+		kernelNextEvent();                    /* (it returns at once when there is none) */
+		handle_input_event();
+		plat_sound_poll();
 	}
+}
+
+/* ---- sound (sound.h): the tune's tracks are in RAM blocks of their own, read through
+ * the window; its player runs fifty times a second, the display sixty, so it is called
+ * in five frames of every six.  Nothing here runs on an interrupt: plat_sound_poll()
+ * has to be called at least every few frames, and more often for an even beat. ---- */
+static const byte     music_blocks[3] = X2_MUSIC_BLOCKS;
+static const uint16_t music_offsets[3] = X2_MUSIC_OFFSETS;
+static byte sound_part;          /* sixths of a tune frame that are due */
+#ifdef X2_SOUND_STATS
+byte sound_gaps[8];              /* how often a poll found 1, 2, ... frames gone by (for tuning where the polls are) */
+#endif
+
+uint8_t plat_sound_byte(uint8_t track, uint16_t at)
+{
+	uint16_t in_blocks = at + music_offsets[track];
+
+	POKE(MMU_MEM_BANK_0 + X2_TABLES_SLOT, music_blocks[track] + (byte)(in_blocks >> 13));
+	return X2_SLOT[in_blocks & 0x1fff];
+}
+
+void plat_sound_psg(uint8_t value)
+{
+	POKE(VKY_PSG_BOTH, value);
+}
+
+void plat_sound_poll(void)
+{
+	byte now = kernelGetTimerAbsolute(TIMER_FRAMES), gone = now - frame_now, block;
+
+	if (!gone)
+		return;
+	frame_now = now;
+#ifdef X2_SOUND_STATS
+	if (sound_gaps[gone > 8 ? 7 : gone - 1] != 255)
+		sound_gaps[gone > 8 ? 7 : gone - 1]++;
+#endif
+	if (gone > 12)
+		gone = 12;                            /* after a load, say: no long burst of notes to catch up */
+	block = PEEK(MMU_MEM_BANK_0 + X2_TABLES_SLOT);
+	do
+	{
+		sound_part += 5;
+		if (sound_part >= 6)
+		{
+			sound_part -= 6;
+			sound_frame();
+		}
+	}
+	while (--gone);
+	POKE(MMU_MEM_BANK_0 + X2_TABLES_SLOT, block);
 }
 
 uint8_t plat_read_pad(void)
@@ -589,10 +631,14 @@ void plat_hide_sprite(uint8_t slot)
 
 static void dma_run(byte mode)
 {
+	static byte runs;
+
 	POKE(DMA_CTRL, mode | DMA_CTRL_START);
 	while (PEEK(DMA_STATUS) & DMA_STAT_BUSY)
 		;
 	POKE(DMA_CTRL, 0);
+	if (!(++runs & 7))                        /* a frame of the front end is hundreds of these: the tune must not wait for them */
+		plat_sound_poll();
 }
 
 void plat_pic_copy(uint32_t from, uint32_t to, uint16_t width, uint16_t height, uint16_t from_stride, uint16_t to_stride)
@@ -723,6 +769,7 @@ void plat_front_colours(const uint8_t *rgb, uint8_t lift)
 }
 
 #include "pic.c"
+#include "sound.c"
 
 #include "game.c"
 #include "main.c"

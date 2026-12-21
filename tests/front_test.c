@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "../src/front.h"
+#include "../src/sound.h"
 #include "../src/platform.h"
 #include "../src/gen_title.h"
 
@@ -224,6 +225,13 @@ static void ref_small(const char *text, int count, int x, int y)
 					ref_put(x + c, y + r, small[(g * X2_FRONT_SMALL_H + r) * 16 + c], 0);
 }
 
+/* sound.h: when the front end starts the tune and lets it die away */
+static long music_at = -1, fade_at = -1;
+static uint8_t music_mode;
+void sound_music(uint8_t mode) { music_at = frames; music_mode = mode; fade_at = -1; }
+void sound_fade(void) { if (fade_at < 0) fade_at = frames; }
+void plat_sound_poll(void) {}
+
 static int same_text(const struct call *c, int line) { return !memcmp(c->text, x2_front_lines[line], X2_FRONT_LINE); }
 
 /* The frame is on show: draw it the original's way and compare. */
@@ -381,6 +389,8 @@ int main(int argc, char *argv[])
 	expect("first frame of \"ALL RIGHTS REMAIN\"", heading_first[5], LOGO_IN + 7 * PAIR);
 	expect("first frame of the high scores", heading_first[0], LOGO_IN + PAIRS * PAIR + 16);
 	expect("frames until the title gave way to fire", frames, fire_at);
+	expect("the tune starts with the title, at full volume", music_at == 0 && music_mode == X2_MUSIC_LOUD, 1);
+	expect("and dies away when the title is left", fade_at, fire_at);
 
 	printf("title, fire during a credit: the logo zooms out first\n");
 	start = frames;
@@ -388,6 +398,8 @@ int main(int argc, char *argv[])
 	begin(fire_once);
 	front_title();
 	expect("frames", frames - start, fire_at + 16);
+	expect("the tune starts again", music_at, start);
+	expect("and dies away from the frame fire is seen in", fade_at - start, fire_at);
 
 	printf("title, fire while the logo zooms in\n");
 	start = frames;

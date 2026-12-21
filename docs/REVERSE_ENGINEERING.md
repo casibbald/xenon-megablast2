@@ -129,8 +129,23 @@ Only about 2.7 KB is code; the rest is graphics and sample data.
   (table `$2A98` holds 384 x the scroll), so the first keeps pace with the scenery and
   the last is nearly twice as fast; they wrap round the 192 lines. `$2B1A` draws them
   only where all four planes are empty, twelve each in colours 4, 5, 6 and 7.
-* Music/effects driver: init `$2CF42` (D0 = tune), play `$2CF50` (once per VBL),
-  effect `$2CF7A` (D0 = effect, D1 = channel). Driver and data run to `$32D5C`.
+* Music/effects driver: init `$2CF42` (D0 = tune; there is only tune 0), play
+  `$2CF50` (once per VBL), effect `$2CF7A` (D0 = effect, D1 = channel), stop `$2CF5E`,
+  die away `$2CF96` (a step down every eighth frame). Driver and data run to `$32D5C`.
+  Its master volume is the byte at `$2D0BD`. It reads `$FFFA01` bit 7 (colour monitor)
+  and `$FF820A` bit 1 (50 Hz) to skip frames on a 60 or 71 Hz display.
+  * The tune is started at the title (`$82E2`, volume 15) and, if the menu's music
+    line (`$9FC`) is on, when play starts and after every "get ready" (`$7A20`,
+    `$7DBC`, `$7E46`, `$7EF8`; volume 12); it dies away when fire leaves the title
+    (`$86D4`) and is stopped for the shop (`$7CF8`, `$11C08`).
+  * Effects are asked for through `$414` (channel 2) and `$418` (channel 1), which the
+    VBL handler `$2952` passes on. Numbers 0 to `$2E` exist, 2 to 140 frames long;
+    `$15`, `$17`, `$19`, `$1F`, `$23` and `$2E` run until stopped.
+  * What the tune uses of the YM2149: tones on channels B and C, noise alone on
+    channel A (now and then on B or C too), no envelopes. Its sequencer steps 19
+    times in 64 frames; after a lead-in of 2,694 frames it repeats every 2,336 steps,
+    which is 7,868.6 frames, so the registers themselves only repeat exactly after
+    149,504 frames.
 * Disk routine `$9824` (D0 = stream sector, D1 = count, A0 = buffer). Stream sectors
   1-18 are copied from RAM (`$32B5C + n * $200`, embedded in the program); sector
   n > 18 is physical sector n - 18 of disk 2.

@@ -4,6 +4,7 @@
 #include "intro.h"
 #include "platform.h"
 #include "shop.h"
+#include "sound.h"
 #include "x2_formats.h"
 
 #define X2_SPRITES          64    /* what Vicky has */
@@ -100,6 +101,8 @@ static void draw_objects(void)
 static void get_ready(void)
 {
 	FRONT(front_get_ready(); front_leave());
+	if (front_music)                             /* $7A18, $7EEE: the tune from its start */
+		sound_music(X2_MUSIC_GAME);
 	x2_game.resumed = 0;
 	stars_fresh = 1;
 }
@@ -126,6 +129,7 @@ static void enter(uint8_t level, uint8_t new_game)
  * loaded when it opens, and afterwards the level's display is put back. */
 static void shop(uint8_t kind)
 {
+	sound_music(X2_MUSIC_OFF);                   /* $7CF8 */
 	plat_shop_enter();
 	plat_tables(X2_TABLES_SHOP);
 	shop_run(kind);
@@ -153,9 +157,12 @@ int main(int argc, char *argv[])
 		do                                       /* $7A58 */
 		{
 			game_tick(plat_read_pad());
+			plat_sound_poll();
 			plat_set_scroll(x2_game.scroll_y);
 			draw_stars();
+			plat_sound_poll();
 			draw_objects();
+			plat_sound_poll();
 			plat_show_status(x2_game.energy, x2_game.score, x2_game.lives, x2_game.cash, x2_game.level_done != 0);
 			on = 1;
 			if (x2_game.game_over)               /* $7C7C */

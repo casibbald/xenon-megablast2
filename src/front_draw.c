@@ -9,7 +9,7 @@
 
 static struct pic_rect fd_rows[X2_FRONT_ROWS], fd_logo_at;
 static const char *fd_strip;                 /* the line of text the work space holds at full size */
-static uint32_t fd_star_at[X2_STARS];
+static uint32_t fd_star_at[X2_STARS] = {0};
 static uint8_t  fd_star_count;
 
 /* $803A, $8152: scaled to `s` sixteenths. */

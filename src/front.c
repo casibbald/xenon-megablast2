@@ -12,6 +12,7 @@
  * goes down, cleared by whoever acts on it). */
 #include "front.h"
 #include "platform.h"
+#include "sound.h"
 #include "gen_title.h"
 
 #define FRONT_LEFT_RIGHT   (X2_PAD_LEFT | X2_PAD_RIGHT)
@@ -32,14 +33,16 @@ static const char front_own_credits[FRONT_OWN_LINES][X2_FRONT_LINE] = {
 
 uint8_t front_music = 1, front_players = 1, front_credits;
 
-static int16_t  front_star_x[X2_STARS], front_star_y[X2_STARS], front_star_z[X2_STARS];
+/* (The arrays here and in front_draw.c have a first value so that the F256 build keeps
+ * them with the front end's own data, in its block, and not in the main region.) */
+static int16_t  front_star_x[X2_STARS] = {0}, front_star_y[X2_STARS] = {0}, front_star_z[X2_STARS] = {0};
 static uint16_t front_seed = 0x2f6b;
 static uint8_t  front_shown;
 static uint8_t  front_pad, front_fire;                       /* $A00, $A01 */
 static uint8_t  front_pressed;                               /* directions that went down this frame */
 static char     front_buffer[X2_FRONT_LINE];
-static char     front_score_rows[10][X2_FRONT_SCORE_ROW];    /* $8966 */
-static uint32_t front_scores[10];                            /* $893E */
+static char     front_score_rows[10][X2_FRONT_SCORE_ROW] = {{0}};    /* $8966 */
+static uint32_t front_scores[10] = {0};                      /* $893E */
 static uint8_t  front_scores_set;
 
 static int16_t front_random(void)
@@ -75,6 +78,8 @@ static void front_stars(void)
 		}
 		front_star_z[i] = z;
 		fd_star(x, y, x2_front_star_colours[(z >> 10) & 7]);
+		if ((i & 7) == 7)
+			plat_sound_poll();                   /* (the divisions take their time on a 6502) */
 	}
 }
 
@@ -255,12 +260,14 @@ void front_title(void)
 	int8_t s;
 
 	front_screen();
+	sound_music(X2_MUSIC_LOUD);                  /* $82E2 */
 	front_fire = 0;
 	if (!front_logo_in())
 		for (;;)
 		{
-			if (front_fire)                      /* $86D0: the logo leaves first */
+			if (front_fire)                      /* $86D0: the tune dies away and the logo leaves first */
 			{
+				sound_fade();
 				front_fire = 0;
 				fd_clear_below(100);
 				front_logo_out();
@@ -295,6 +302,7 @@ void front_title(void)
 				fd_text(0, front_credit(pair), 120, (uint8_t)s);
 			front_frame();
 		}
+	sound_fade();
 	front_fire = 0;
 }
 

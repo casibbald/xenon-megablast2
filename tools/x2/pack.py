@@ -119,7 +119,8 @@ def front(assets):
     _fit("font", font, L.FRONT_SMALL_ADDR - L.FRONT_FONT_ADDR)
     _fit("small font", small, L.FRONT_LOGO_ADDR - L.FRONT_SMALL_ADDR)
     _fit("logo", logo, L.FRONT_STRIP_ADDR - L.FRONT_LOGO_ADDR)
-    return pack([(L.FRONT_FONT_ADDR, font), (L.FRONT_SMALL_ADDR, small), (L.FRONT_LOGO_ADDR, logo)])
+    music = _fit("music", _read(assets, "common", "music.bin"), L.MUSIC_SIZE)
+    return pack([(L.FRONT_FONT_ADDR, font), (L.FRONT_SMALL_ADDR, small), (L.FRONT_LOGO_ADDR, logo), (L.MUSIC_ADDR, music)])
 
 
 def game(assets):

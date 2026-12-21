@@ -12,7 +12,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from x2 import audio, enemies, export, gfx, intro, layout, shop, title  # noqa: E402
+from x2 import audio, enemies, export, gfx, intro, layout, shop, sound, title  # noqa: E402
 
 
 def main():
@@ -39,7 +39,8 @@ def main():
     launcher = export.launcher_frames(main_img, main_index)
     fittings = export.fitting_frames(main_img, main_index)
     weapons = export.weapon_frames(main_img, main_index)
-    report = [dict(common_sprite_frames=len(frames), sprite_bytes=size, oversize_sprites=oversize),
+    music = sound.export(main_img, common, os.path.join(a.src, "gen_sound.h"), layout)
+    report = [dict(common_sprite_frames=len(frames), sprite_bytes=size, oversize_sprites=oversize, music=music),
               title.export(main_img, os.path.join(out, "title"), a.src)]
     with open(os.path.join(a.dir, "bin", "intro_40000.bin"), "rb") as fh:
         report.append(intro.export(fh.read(), os.path.join(out, "intro"), a.src))
