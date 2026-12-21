@@ -144,6 +144,14 @@ int main(int argc, char *argv[])
 			else if (x2_game.level_done == 1)    /* the level is finished: the shop, then the next one ($7E58) */
 			{
 				shop(X2_SHOP_END);
+#ifdef X2_LAST_LEVEL                     /* a build for testing that stops there: -dX2_LAST_LEVEL=1 (make package) */
+				if (x2_game.level == X2_LAST_LEVEL)
+				{
+					FRONT(front_level_end());    /* this build goes no further: back to the title */
+					on = 0;
+				}
+				else
+#endif
 				if (x2_game.level == X2_LEVELS)
 				{
 					front_credits++;             /* $7DF0: a credit for the whole round, */

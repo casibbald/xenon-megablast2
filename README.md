@@ -36,6 +36,12 @@ Disk 1 has to be a dump of the original that still carries the Copylock key sect
 `extracted/` (`bin/`, `gfx/`, `audio/`, `lst/`, `MANIFEST.txt`). Then
 `python3 tools/export_assets.py` writes the target-ready assets to `extracted/assets/`.
 
+## A test copy for the real machine
+
+`make package` builds the game from its start to the end of level 1 as
+`build/xenon2-level1-test-<commit>.zip`, with a note for the tester inside. It contains
+the original's graphics and texts, so it is for a tester you trust, not for publishing.
+
 ## What is and is not in this repository
 
 The repository holds tools, notes and new code. The game's program code, graphics and

@@ -419,10 +419,10 @@ static byte key_bit(char c)
 {
 	switch (c)
 	{
-	case 'a': case 'A': return X2_PAD_LEFT;
-	case 'd': case 'D': return X2_PAD_RIGHT;
-	case 'w': case 'W': return X2_PAD_UP;
-	case 's': case 'S': return X2_PAD_DOWN;
+	case 'a': case 'A': case KEY_LEFT:  return X2_PAD_LEFT;     /* the cursor keys come as control codes (f_keyboard.h) */
+	case 'd': case 'D': case KEY_RIGHT: return X2_PAD_RIGHT;
+	case 'w': case 'W': case KEY_UP:    return X2_PAD_UP;
+	case 's': case 'S': case KEY_DOWN:  return X2_PAD_DOWN;
 	case ' ':           return X2_PAD_FIRE;
 	}
 	return 0;

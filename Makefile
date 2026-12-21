@@ -10,7 +10,9 @@ LEVELS  := 1 2 3 4 5
 TABLES  := $(foreach n,$(LEVELS),build/level$(n).raw.pgz)
 SD      := build/sd
 
-.PHONY: deps toolchain extract assets f256k probe upload check test
+PKG     := build/package
+
+.PHONY: deps toolchain extract assets f256k probe package upload check test
 deps:
 	scripts/deps.sh
 
@@ -46,6 +48,15 @@ build/probe.pgz: tests/f256k_probe.c
 	mkdir -p build
 	$(OSCAR64) -tm=f256k -n -i=$(F256LIB) -o=build/probe.raw.pgz $<
 	python3 tools/pgz_split.py build/probe.raw.pgz $@
+
+# The game from its start to the end of level 1 as a zip for someone who has the machine:
+# the files for the SD card and a note on what to do and what to report.  The program in
+# it is built to stop after level 1 (X2_LAST_LEVEL).
+package: $(SD)/xenon2.pgz build/probe.pgz
+	mkdir -p $(PKG)
+	$(OSCAR64) -tm=f256k -n -i=$(F256LIB) -dX2_LAST_LEVEL=1 -o=$(PKG)/xenon2.raw.pgz src/f256k_main.c
+	python3 tools/pgz_split.py $(PKG)/xenon2.raw.pgz $(PKG)/xenon2.pgz
+	python3 tools/make_package.py --build build --package $(PKG)
 
 # Over the USB debug port; the files it loads have to be on the SD card already.
 upload: $(PGZ)

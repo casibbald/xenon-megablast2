@@ -50,8 +50,8 @@ beside it on the card ("Loading from the SD card" below). In the Foenijs web emu
 (https://www.white-flame.com/foenijs/, F256K model) it shows the level 1 map with the
 right colours, scrolls it at one pixel per tick (15 ticks a second), draws the player
 ship with its tilt frames, moves it with the original's speeds, rewinds it out of the
-walls and fires the standard twin shot (keyboard: W A S D and space, tried with key
-events in the emulator). The attack waves fly their paths, can be shot
+walls and fires the standard shot (keyboard: the cursor keys or W A S D, and space,
+tried with key events in the emulator). The attack waves fly their paths, can be shot
 (explosion, score) and hurt the ship when they touch it; the growths on the walls
 animate, shoot and can be destroyed; a status panel under the play area shows energy,
 score, cash and lives; a destroyed ship explodes and play resumes at the last restart
@@ -108,6 +108,17 @@ The F256's program loader loses the part of a segment that starts below $8000 an
 past it (the machine resets instead of starting). The program no longer reaches $8000;
 `tools/pgz_split.py` still cuts such a segment in two if it ever does, and `make f256k`
 runs it.
+
+### A copy for someone with the machine
+
+`make package` writes `build/xenon2-level1-test-<commit>.zip`: the files for the SD card
+(the program, intro, front end, common sprites, level 1, the shop, and the probe) and a
+`README.txt` for the tester - how to copy and start it, the keys, what should happen
+step by step, the known gaps, and what to report. The program in it is built with
+`X2_LAST_LEVEL=1`: after the shop that follows the end creature it shows "END OF LEVEL
+1" (not the original's) and goes back to the title, so the other levels' files are not
+needed. The zip holds the original's pictures and texts; it is for the tester, not for
+publishing, and like everything under `build/` it stays out of git.
 
 ### Loading from the SD card
 

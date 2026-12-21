@@ -22,6 +22,9 @@ void    front_loading(uint8_t level, uint8_t done);  /* $8C6C before a level is 
 void    front_get_ready(void);                       /* $7622: waits for fire */
 uint8_t front_game_end(uint32_t score);              /* $7C7C: high score, continue or game over; 1 = play on */
 void    front_leave(void);                           /* back to the game's display */
+#ifdef X2_LAST_LEVEL                                 /* a build for testing that stops after that level (make package) */
+void    front_level_end(void);                       /* "END OF LEVEL n", until fire */
+#endif
 
 /* front_draw.c.  Every frame draws everything it shows again, as the original does on
  * a screen it has just cleared; here nothing is cleared (pic.h).  A scale is 1..15

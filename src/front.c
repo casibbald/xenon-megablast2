@@ -358,6 +358,20 @@ void front_get_ready(void)
 	front_message(FRONT_LINE(X2_TEXT_GET_READY), 1);
 }
 
+#ifdef X2_LAST_LEVEL
+/* Not the original's: where a build for testing stops. */
+void front_level_end(void)
+{
+	static const char text[X2_FRONT_LINE] = "   END OF LEVEL 1   ";
+	uint8_t i;
+
+	for (i = 0; i < X2_FRONT_LINE; i++)
+		front_buffer[i] = text[i];
+	front_buffer[16] = (char)('0' + X2_LAST_LEVEL);
+	front_message(front_buffer, 1);
+}
+#endif
+
 /* $8A36: a score better than the table's last takes its place in it; left and right
  * go through the small font for each of three letters, fire takes one. */
 static void front_enter_score(uint32_t score)
