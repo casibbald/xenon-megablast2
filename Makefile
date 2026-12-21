@@ -3,6 +3,9 @@ DISK1   ?= disk1.zip
 DISK2   ?= disk2.zip
 PORT    ?= /dev/tty.usbserial
 HOSTCC  ?= cc
+# The tools' Python: the repo's own environment (make venv) when it runs here, else python3.
+VENV    := .venv
+PYTHON  ?= $(shell $(VENV)/bin/python -c "print('$(VENV)/bin/python')" 2>/dev/null || echo python3)
 OSCAR64 ?= third_party/oscar64/bin/oscar64
 F256LIB ?= third_party/f256lib-oscar64/f256lib
 PGZ     := build/xenon2.pgz
@@ -13,31 +16,37 @@ SD      := build/sd
 PKG     ?= build/package
 X2_DEFS ?=
 
-.PHONY: deps toolchain extract assets f256k probe package upload check test
+.PHONY: venv deps toolchain extract assets f256k probe package upload check test
 deps:
 	scripts/deps.sh
 
 toolchain: deps
 	$(MAKE) -C third_party/oscar64/make
 
+# A Python environment of the repo's own with what the tools need (requirements.txt).
+venv:
+	python3 -m venv $(VENV)
+	$(VENV)/bin/python -m pip install --upgrade pip
+	$(VENV)/bin/python -m pip install -r requirements.txt
+
 extract:
-	python3 tools/extract.py --disk1 "$(DISK1)" --disk2 "$(DISK2)"
+	$(PYTHON) tools/extract.py --disk1 "$(DISK1)" --disk2 "$(DISK2)"
 
 assets:
-	python3 tools/export_assets.py
+	$(PYTHON) tools/export_assets.py
 
 # The program, each level's tables, and from them everything that goes on the SD card
 # ($(SD)/: copy its contents to the card and start "/- xenon2.pgz").
 f256k: $(SD)/xenon2.pgz
 $(SD)/xenon2.pgz: $(PGZ) $(TABLES) tools/make_sd.py tools/x2/pack.py tools/x2/layout.py
-	python3 tools/make_sd.py --build build --out $(SD)
+	$(PYTHON) tools/make_sd.py --build build --out $(SD)
 
 $(PGZ): src/f256k_main.c src/main.c src/game.c src/game.h src/front.c src/front_draw.c src/front.h src/intro.c src/intro.h \
         src/shop.c src/shop.h src/pic.c src/pic.h src/sound.c src/sound.h src/platform.h src/x2_formats.h src/gen_layout.h \
         src/gen_common.h src/gen_title.h src/gen_intro.h src/gen_shop.h src/gen_sound.h
 	mkdir -p build
 	$(OSCAR64) -tm=f256k -n -i=$(F256LIB) -o=build/xenon2.raw.pgz $<
-	python3 tools/pgz_split.py build/xenon2.raw.pgz $@
+	$(PYTHON) tools/pgz_split.py build/xenon2.raw.pgz $@
 
 build/level%.raw.pgz: src/f256k_level.c src/x2_formats.h src/gen_layout.h src/gen_common.h src/gen_data%.h
 	mkdir -p build
@@ -48,7 +57,7 @@ probe: build/probe.pgz
 build/probe.pgz: tests/f256k_probe.c
 	mkdir -p build
 	$(OSCAR64) -tm=f256k -n -i=$(F256LIB) -o=build/probe.raw.pgz $<
-	python3 tools/pgz_split.py build/probe.raw.pgz $@
+	$(PYTHON) tools/pgz_split.py build/probe.raw.pgz $@
 
 # The game from its start to the end of level 1 as a zip for someone who has the machine:
 # the files for the SD card and a note on what to do and what to report.  The program in
@@ -56,12 +65,12 @@ build/probe.pgz: tests/f256k_probe.c
 package: $(SD)/xenon2.pgz build/probe.pgz
 	mkdir -p $(PKG)
 	$(OSCAR64) -tm=f256k -n -i=$(F256LIB) -dX2_LAST_LEVEL=1 $(X2_DEFS) -o=$(PKG)/xenon2.raw.pgz src/f256k_main.c
-	python3 tools/pgz_split.py $(PKG)/xenon2.raw.pgz $(PKG)/xenon2.pgz
-	python3 tools/make_package.py --build build --package $(PKG)
+	$(PYTHON) tools/pgz_split.py $(PKG)/xenon2.raw.pgz $(PKG)/xenon2.pgz
+	$(PYTHON) tools/make_package.py --build build --package $(PKG)
 
 # Over the USB debug port; the files it loads have to be on the SD card already.
 upload: $(PGZ)
-	python3 third_party/FoenixMgr/FoenixMgr/fnxmgr.py --port $(PORT) --run-pgz $(PGZ)
+	$(PYTHON) third_party/FoenixMgr/FoenixMgr/fnxmgr.py --port $(PORT) --run-pgz $(PGZ)
 
 # Host-compiler syntax pass over the portable core (no F256K headers needed).
 check:

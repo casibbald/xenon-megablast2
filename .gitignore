@@ -5,6 +5,7 @@ extracted/
 *.msa
 *.zip
 __pycache__/
+.venv/
 *.pyc
 build/
 *.prg

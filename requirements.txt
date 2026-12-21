@@ -1,0 +1,5 @@
+# What the tools need (make venv installs these into .venv/).
+pillow      # tools/extract.py, tools/export_assets.py: pictures
+capstone    # tools/extract.py: the 68000 listings
+unicorn     # tools/x2/sound.py: runs the original's sound driver to record the tune
+pyserial    # make upload: FoenixMgr talks to the machine's USB debug port

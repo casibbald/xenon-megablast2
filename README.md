@@ -25,16 +25,19 @@ is in [docs/PORT_PLAN.md](docs/PORT_PLAN.md).
 ## Extracting from your own disks
 
 ```sh
-pip install pillow capstone unicorn
-python3 tools/extract.py \
-    --disk1 "Xenon 2 - Megablast (1989)(Image Works)(Disk 1 of 2)[!].zip" \
-    --disk2 "Xenon 2 - Megablast (1989)(Image Works)(Disk 2 of 2)[!].zip"
+make venv        # .venv/ with pillow, capstone, unicorn and pyserial (requirements.txt)
+make extract DISK1="Xenon 2 - Megablast (1989)(Image Works)(Disk 1 of 2)[!].zip" \
+             DISK2="Xenon 2 - Megablast (1989)(Image Works)(Disk 2 of 2)[!].zip"
 ```
+
+`make` runs the tools with `.venv/bin/python` once that exists (and with `python3`
+where it does not, or where it was made for another machine); to run one by hand use
+`.venv/bin/python tools/extract.py ...`.
 
 Disk 1 has to be a dump of the original that still carries the Copylock key sector
 (track 0, sector 6); the cracked images use different layouts. Output goes to
 `extracted/` (`bin/`, `gfx/`, `audio/`, `lst/`, `MANIFEST.txt`). Then
-`python3 tools/export_assets.py` writes the target-ready assets to `extracted/assets/`.
+`make assets` writes the target-ready assets to `extracted/assets/`.
 
 ## A test copy for the real machine
 
