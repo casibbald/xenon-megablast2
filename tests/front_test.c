@@ -231,6 +231,8 @@ static uint8_t music_mode;
 void sound_music(uint8_t mode) { music_at = frames; music_mode = mode; fade_at = -1; }
 void sound_fade(void) { if (fade_at < 0) fade_at = frames; }
 void plat_sound_poll(void) {}
+static int fx_asked[X2_FX_COUNT];
+void sound_effect(uint8_t fx, uint8_t voice) { (void)voice; fx_asked[fx]++; }
 
 static int same_text(const struct call *c, int line) { return !memcmp(c->text, x2_front_lines[line], X2_FRONT_LINE); }
 
@@ -368,6 +370,7 @@ int main(int argc, char *argv[])
 	int i;
 	uint8_t r;
 
+	front_music = 1;                             /* as main() leaves it */
 	font = load(dir, "font.bin", (long)(sizeof x2_front_chars - 1) * 16 * X2_FRONT_GLYPH_H);
 	small = load(dir, "small.bin", (long)(sizeof x2_front_small_chars - 1) * 16 * X2_FRONT_SMALL_H);
 	logo = load(dir, "logo.bin", TEMP_SIZE);
@@ -414,6 +417,8 @@ int main(int argc, char *argv[])
 	front_select();
 	expect("players", front_players, 2);
 	expect("music", front_music, 0);
+	expect("a sound for each of the three moves", fx_asked[X2_FX_MOVE], 3);
+	expect("and for each of the four presses of fire", fx_asked[X2_FX_SELECT], 4);
 	expect("credits", front_credits, X2_FRONT_CREDITS);
 	expect("frames", frames - start, 40 + 17);
 

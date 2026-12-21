@@ -28,6 +28,7 @@ import math
 import struct
 
 DRIVER_INIT, DRIVER_PLAY = 0x2CF42, 0x2CF50
+DRIVER_STOP, DRIVER_EFFECT, DRIVER_VOLUME = 0x2CF5E, 0x2CF7A, 0x2D0BD
 MAIN_BASE = 0x400
 LEAD_IN, TURN = 2694, 7869              # frames: before the music repeats, and one repeat
 PSG_CLOCK = 3579545.0 / 32              # N = PSG_CLOCK / f
@@ -44,12 +45,12 @@ JUMP = 0x42                             # + offset (2): on from there (the end o
 SET_PERIOD = 0x80                       # 10ppaaaa nn: period pp:nn and attenuation a, then a frame
 
 
-def dump_tune(main_img, frames, tune=0):
-    """The 14 YM registers after each of `frames` calls of the driver's frame routine,
-    on a 50 Hz colour ST, at full volume."""
+def _driver(main_img):
+    """The original's sound driver in an emulated ST: (call(addr, d0, d1), the YM's
+    registers as it leaves them, the emulator)."""
     try:
         from unicorn import Uc, UC_ARCH_M68K, UC_MODE_BIG_ENDIAN, UC_HOOK_MEM_WRITE
-        from unicorn.m68k_const import UC_M68K_REG_A7, UC_M68K_REG_D0, UC_M68K_REG_SR, UC_M68K_REG_PC, UC_CPU_M68K_M68000
+        from unicorn.m68k_const import UC_M68K_REG_A7, UC_M68K_REG_D0, UC_M68K_REG_D1, UC_M68K_REG_SR, UC_M68K_REG_PC, UC_CPU_M68K_M68000
     except ImportError as e:
         raise SystemExit("the tune is taken from the original's driver by running it: pip install unicorn") from e
     uc = Uc(UC_ARCH_M68K, UC_MODE_BIG_ENDIAN)
@@ -72,16 +73,38 @@ def dump_tune(main_img, frames, tune=0):
 
     uc.hook_add(UC_HOOK_MEM_WRITE, on_write, begin=0xFF8800, end=0xFF8803)
 
-    def call(addr, d0=0):
+    def call(addr, d0=0, d1=0):
         uc.reg_write(UC_M68K_REG_SR, 0x2700)
         uc.reg_write(UC_M68K_REG_A7, stack)
         uc.mem_write(stack, struct.pack(">I", stop))
         uc.reg_write(UC_M68K_REG_D0, d0)
+        uc.reg_write(UC_M68K_REG_D1, d1)
         uc.emu_start(addr, stop, count=2000000)
         if uc.reg_read(UC_M68K_REG_PC) != stop:
             raise ValueError("the driver did not come back")
 
+    return call, regs, uc
+
+
+def dump_tune(main_img, frames, tune=0):
+    """The 14 YM registers after each of `frames` calls of the driver's frame routine,
+    on a 50 Hz colour ST, at full volume."""
+    call, regs, _ = _driver(main_img)
     call(DRIVER_INIT, tune)
+    out = []
+    for _ in range(frames):
+        call(DRIVER_PLAY)
+        out.append(bytes(regs[:14]))
+    return out
+
+
+def dump_effect(main_img, effect, frames, channel=2, volume=12):
+    """The same for one of the driver's effects, with no tune playing, at the volume
+    the game sets ($2D0BD)."""
+    call, regs, uc = _driver(main_img)
+    call(DRIVER_STOP)
+    uc.mem_write(DRIVER_VOLUME, bytes([volume]))
+    call(DRIVER_EFFECT, effect, channel)
     out = []
     for _ in range(frames):
         call(DRIVER_PLAY)
@@ -265,36 +288,107 @@ def build(main_img):
                                     frames_with_the_bass_up_an_octave=low)
 
 
+# The driver's effects the port uses: (name in gen_sound.h, the driver's number).  The
+# port's own number for an effect is its place in this list.
+EFFECTS = [("SHOT", 0x02), ("SMALL_BLAST", 0x2C), ("BIG_BLAST", 0x0F), ("BUBBLE", 0x03),
+           ("PICKUP", 0x05), ("POWER", 0x28), ("HOMING", 0x04), ("CANNON", 0x24), ("MOUTH", 0x1A),
+           ("MOVE", 0x0B), ("SELECT", 0x0D), ("SWITCH", 0x01), ("TIME_UP", 0x13), ("BALL", 0x12)]
+EFFECT_FRAMES = 200                     # none of these runs longer (some of the driver's others never end)
+END = 0x43                              # a track's last byte: the voice falls silent
+
+
+def effect_states(ym, channel=2):
+    """An effect's frames -> [((tone period, attenuation), (noise period, attenuation))],
+    up to its last audible frame.  An effect is one YM channel sounding a tone, the
+    noise or both at one volume.  The YM sounds both as the tone chopped by the noise;
+    a PSG can only add its tone voice and its noise voice, so each is two steps (4 dB)
+    quieter then."""
+    out, period = [], 1023
+    for f in ym:
+        tone_on, noise_on, vol = not (f[7] >> channel) & 1, not (f[7] >> (3 + channel)) & 1, f[8 + channel] & 15
+        if f[8 + channel] & 16:
+            raise ValueError("an effect uses the YM's envelope generator: not handled")
+        tp = f[2 * channel] | (f[2 * channel + 1] & 15) << 8
+        att = ATTENUATION[vol]
+        if tone_on and noise_on and att != 15:
+            att = att + 2 if att + 2 < 15 else 15
+        tone_att = att if tone_on and YM_CLOCK / max(tp, 1) <= 14000 else 15
+        if tone_att != 15:
+            period = psg_period(tp)
+        out.append(((period, tone_att), psg_noise(f[6] & 31, att if noise_on else 15)))
+    while out and out[-1][0][1] == 15 and out[-1][1][1] == 15:
+        out.pop()
+    if len(out) >= len(ym):
+        raise ValueError("an effect does not end")
+    return out
+
+
+def build_effects(main_img, base):
+    """-> (bytes to follow the tune's tracks at offset `base`: a table of two offsets
+    for each effect - its tone track and its noise track, counted from the start of the
+    tune's tracks - then the tracks; what each effect's frames are, for the host test)."""
+    tracks, frames = [], []
+    for _name, number in EFFECTS:
+        states = effect_states(dump_effect(main_img, number, EFFECT_FRAMES))
+        frames.append(states)
+        for part in (0, 1):
+            values = [s[part] for s in states]
+            while values and values[-1][1] == 15:
+                values.pop()
+            track = b"".join(track_events(values)) + bytes([END])
+            if unpack_track(track, len(values)) != values:
+                raise ValueError("an effect's track does not play back as it was")
+            tracks.append(track)
+    table, at = bytearray(), base + 4 * len(EFFECTS)
+    for track in tracks:
+        table += struct.pack("<H", at)
+        at += len(track)
+    if at > 0xFFFF:
+        raise ValueError("the sound data is too long for 16-bit offsets")
+    return bytes(table) + b"".join(tracks), frames
+
+
 def export(main_img, outdir, header, layout):
-    """Writes music.bin (the tracks), music_psg.bin (for the host test: what the PSG is to
-    be doing in each frame, six bytes - period low, period high, attenuation for tone 1,
-    tone 2, noise... see below) and gen_sound.h.  Returns a report."""
+    """Writes music.bin (the tune's tracks, then the effects), music_psg.bin and
+    effects_psg.bin (for the host test: what the PSG is to be doing in each frame) and
+    gen_sound.h.  Returns a report."""
     import os
     blob, starts, report = build(main_img)
+    effects_at = len(blob)
+    effects, effect_frames = build_effects(main_img, effects_at)
+    blob += effects
+    report.update(effect_bytes=len(effects), effect_frames=[len(f) for f in effect_frames])
     if len(blob) > layout.MUSIC_SIZE:
-        raise ValueError("the tune does not fit its memory (tools/x2/layout.py)")
+        raise ValueError("the tune and the effects do not fit their memory (tools/x2/layout.py)")
     with open(os.path.join(outdir, "music.bin"), "wb") as fh:
         fh.write(blob)
     states = psg_states(dump_tune(main_img, LEAD_IN + TURN))
     with open(os.path.join(outdir, "music_psg.bin"), "wb") as fh:      # nine bytes a frame: period (2) and attenuation for each track
         for s in states:
             fh.write(b"".join(struct.pack("<HB", p, a) for p, a in s))
-    addr = [layout.MUSIC_ADDR + s for s in starts]
+    with open(os.path.join(outdir, "effects_psg.bin"), "wb") as fh:    # for each effect: its frames (1), then six bytes a frame
+        for frames in effect_frames:
+            fh.write(bytes([len(frames)]))
+            for s in frames:
+                fh.write(b"".join(struct.pack("<HB", p, a) for p, a in s))
     lines = ["/* Generated by tools/export_assets.py (tools/x2/sound.py) - do not edit, do not commit. */",
              "#ifndef X2_GEN_SOUND_H", "#define X2_GEN_SOUND_H", "",
-             "/* the tune: three tracks (tone, tone, noise) for the PSG; a track's bytes are */",
+             "/* Sound for the PSG, as tracks: the tune's three (tone, tone, noise) and two (tone,",
+             " * noise) for each effect.  A track's bytes are */",
              f"#define X2_SND_WAIT        0x{WAIT:02x}   /* 00nnnnnn: n + 1 frames go by */",
              f"#define X2_SND_ATT         0x{SET_ATT:02x}   /* 01aaaa00: attenuation a, then a frame */",
              f"#define X2_SND_REPEAT      0x{REPEAT:02x}   /* + offset (2), length (2): those bytes of the track again */",
              f"#define X2_SND_JUMP        0x{JUMP:02x}   /* + offset (2): on from there */",
+             f"#define X2_SND_END         0x{END:02x}   /* the track is over */",
              f"#define X2_SND_PERIOD      0x{SET_PERIOD:02x}   /* 10ppaaaa nn: period pp:nn and attenuation a, then a frame */",
              f"#define X2_MUSIC_LEAD_IN   {LEAD_IN}    /* frames before the part that repeats */",
              f"#define X2_MUSIC_TURN      {TURN}    /* frames of that part */",
-             "/* where each track starts: its 8 KB block and the place in it */",
-             "#define X2_MUSIC_BLOCKS    {" + ", ".join(f"0x{a >> 13:x}" for a in addr) + "}",
-             "#define X2_MUSIC_OFFSETS   {" + ", ".join(f"0x{a & 0x1fff:x}" for a in addr) + "}",
-             "/* and in music.bin, for a build that keeps the file in one piece */",
-             "#define X2_MUSIC_STARTS    {" + ", ".join(str(s) for s in starts) + "}", "", "#endif"]
+             "/* where things are in the sound data (music.bin; the F256 keeps it at X2_MUSIC_ADDR) */",
+             "#define X2_MUSIC_STARTS    {" + ", ".join(str(s) for s in starts) + "}   /* the tune's tracks */",
+             f"#define X2_FX_TABLE        {effects_at}   /* two offsets for each effect: its tone track, its noise track */",
+             "/* the effects, with the original driver's number for each */"]
+    lines += [f"#define X2_FX_{name:<14} {i}   /* ${number:02X} */" for i, (name, number) in enumerate(EFFECTS)]
+    lines += [f"#define X2_FX_COUNT          {len(EFFECTS)}", "", "#endif"]
     with open(header, "w") as fh:
         fh.write("\n".join(lines) + "\n")
     return report

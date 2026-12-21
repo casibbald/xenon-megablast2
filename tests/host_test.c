@@ -17,6 +17,7 @@
 
 #include "../src/game.h"
 #include "../src/platform.h"
+#include "../src/sound.h"
 #include "../src/x2_formats.h"
 #include "../src/gen_common.h"
 #include "../src/gen_data1.h"
@@ -64,6 +65,11 @@ static unsigned char *load(const char *dir, const char *name, long *len)
 }
 
 /* ---- platform.h for the host: only the data access matters here ---- */
+/* sound.h: what the game asks to hear */
+static int fx_asked[X2_FX_COUNT], fx_busy;
+void    sound_effect(uint8_t fx, uint8_t voice) { (void)voice; if (fx < X2_FX_COUNT) fx_asked[fx]++; }
+uint8_t sound_effect_asked(uint8_t voice) { (void)voice; return fx_busy ? X2_FX_BIG_BLAST : X2_FX_NONE; }
+
 void    plat_init(void) {}
 static uint16_t block_tiles[64];  /* the end creature's block as the game last set it */
 static uint8_t level_no = 1;
@@ -1107,6 +1113,44 @@ static int stars(void)
 	return bad;
 }
 
+/* The effects the game asks for: a shot (unless something else is to sound on its
+ * voice), a small explosion for a small creature, the big one on both voices when the
+ * ship goes. */
+static int sounds(void)
+{
+	int bad = 0, t, n;
+
+	fresh();
+	memset(fx_asked, 0, sizeof fx_asked);
+	quiet(X2_PAD_FIRE);
+	if (fx_asked[X2_FX_SHOT] != 1)
+		bad |= 1;
+	fresh();
+	fx_busy = 1;
+	n = fx_asked[X2_FX_SHOT];
+	quiet(X2_PAD_FIRE);
+	fx_busy = 0;
+	if (fx_asked[X2_FX_SHOT] != n)
+		bad |= 2;
+	fresh();
+	dummy(0, x2_game.ship_x, x2_game.ship_y - 40, 1);
+	n = fx_asked[X2_FX_SMALL_BLAST];
+	quiet(X2_PAD_FIRE);
+	for (t = 0; t < 8; t++)
+		quiet(0);
+	if (fx_asked[X2_FX_SMALL_BLAST] != n + 1 || fx_asked[X2_FX_BIG_BLAST])
+		bad |= 4;
+	x2_game.energy = 0;
+	game_tick(0);
+	if (fx_asked[X2_FX_BIG_BLAST] != 2 || !x2_game.dying)
+		bad |= 8;
+	x2_game.enemies[0].active = 0;
+	for (t = 0; t < 400 && !x2_game.resumed; t++)
+		game_tick(0);
+	x2_game.resumed = 0;
+	return bad;
+}
+
 static void fire_and_shop(void)
 {
 	const struct x2_level_data *lv = levels[level_no - 1];
@@ -1163,6 +1207,8 @@ static void fire_and_shop(void)
 		bad = object_weapons() << 8;
 	if (!bad)
 		bad = stars() << 27;
+	if (!bad)
+		bad = sounds() << 20;
 	x2_game.energy = 0;
 	game_tick(0);
 	for (t = 0; t < 400 && !x2_game.resumed; t++)

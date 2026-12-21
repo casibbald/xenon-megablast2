@@ -15,6 +15,7 @@
 #include "game.h"
 #include "pic.h"
 #include "platform.h"
+#include "sound.h"
 #include "gen_shop.h"
 
 #define SH_SLOTS     20
@@ -156,6 +157,8 @@ static void sh_slots(void)
 			continue;
 		}
 		plat_shop_sprite(i, 0, 0, 0, 0);
+		if (st == 2 && sound_effects_idle())           /* $12030: about to come on */
+			sound_effect(X2_FX_SWITCH, 0);
 		if (st == SH_COVERED && s->on == 2)
 			continue;
 		h = st < 0 ? (uint8_t)(1 - 3 * st) : 0;        /* the cover is 28 high at -9, 4 at -1 */
@@ -453,6 +456,7 @@ static void sh_choose(void)
 			break;
 		else if (sh_pad & (X2_PAD_LEFT | X2_PAD_RIGHT | X2_PAD_UP | X2_PAD_DOWN))
 		{
+			sound_effect(X2_FX_MOVE, 0);               /* $11668 */
 			sh_repeat = 4;
 			sh_mark(0);
 			if (sh_pad & (X2_PAD_LEFT | X2_PAD_RIGHT))
@@ -475,6 +479,7 @@ static void sh_choose(void)
 		sh_slots();
 		sh_wait();
 	}
+	sound_effect(X2_FX_SELECT, 0);                     /* $1171E */
 	sh_fire = 0;
 }
 
@@ -815,6 +820,7 @@ static void sh_buy(uint8_t late)
 		sh_text(X2_SHOP_TEXT_CASH);
 		for (; due >= 100; due -= 100)                 /* $10D8C: counted out a hundred a frame */
 		{
+			sound_effect(X2_FX_SELECT, 0);
 			x2_game.cash -= 100;
 			sh_cash();
 			sh_keeper();

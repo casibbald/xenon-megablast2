@@ -31,7 +31,10 @@ static const char front_own_credits[FRONT_OWN_LINES][X2_FRONT_LINE] = {
 	"WITH BITMAP BROTHERS",
 };
 
-uint8_t front_music = 1, front_players = 1, front_credits;
+/* (No first values here: main.c reads these too, and in the F256 build a variable with a
+ * first value is kept in the front end's own block, where main.c cannot see it.  The
+ * music line starts as "on": main() says so.) */
+uint8_t front_music, front_players, front_credits;
 
 /* (The arrays here and in front_draw.c have a first value so that the F256 build keeps
  * them with the front end's own data, in its block, and not in the main region.) */
@@ -323,12 +326,15 @@ void front_select(void)
 		fd_text(3, FRONT_LINE(X2_TEXT_SELECT + (front_music ? 5 : 7) + (sel == 2)), 108, 16);
 		front_show_credits();
 		front_frame();
+		if (front_pressed & (X2_PAD_UP | X2_PAD_DOWN))
+			sound_effect(X2_FX_MOVE, 0);             /* $8D54, $8D74 */
 		if (front_pressed & X2_PAD_UP)
 			sel = sel ? sel - 1 : 2;
 		else if (front_pressed & X2_PAD_DOWN)
 			sel = sel < 2 ? sel + 1 : 0;
 		else if (front_fire)
 		{
+			sound_effect(X2_FX_SELECT, 0);           /* $8D96 */
 			front_fire = 0;
 			if (sel != 2)
 				break;

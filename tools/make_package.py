@@ -79,7 +79,8 @@ WHAT SHOULD HAPPEN
       ONE PLAYER starts, space on MUSIC turns the tune in the game on or off.
       (Two players is not in yet.)
    5. "LOADING LEVEL 1", then "GET READY PLAYER 1".  Space starts the level.
-   6. Level 1: the tune starts again, a little quieter.  The scenery scrolls
+   6. Level 1: the tune starts again, a little quieter, with sound effects
+      over it.  The scenery scrolls
       down over a field of stars, creatures fly in waves, growths on the walls
       shoot.  A panel at the bottom shows energy, score, cash and lives.
       Shot capsules leave things to collect; a whole wave shot down leaves a
@@ -103,9 +104,9 @@ WHAT SHOULD HAPPEN
 
 KNOWN GAPS - no need to report these
 
-  * No sound effects (shots, explosions) and no music in the intro or the
-    shop; the tune at the title and in the game is in.  Its bass is an octave
-    higher in places than on the Atari ST (the F256's PSG cannot go as low).
+  * No music in the intro, and the shop's doors make no sound.  The tune's
+    bass is an octave higher in places than on the Atari ST (the F256's PSG
+    cannot go as low).
   * One player only.
   * The shop says "THAT ITEM IS OUT OF STOCK" for a few items.
 
@@ -132,6 +133,9 @@ WHAT TO REPORT
   * The tune: is its beat even, or does it drag or hurry when a lot is on the
     screen?  Is the percussion short hits (right) or a long hiss?  Does a note
     ever hang during a dark pause?  On a Jr: is there sound at all?
+  * The effects (shots, explosions, things collected, the menu's and the
+    shop's clicks): are they there, in both ears, and not much louder or
+    quieter than the tune?  Is the tune in both ears too?
   * A photo or a short phone video of anything odd is worth a lot.
 
 

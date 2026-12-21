@@ -12,7 +12,7 @@
 #define X2_FRONT_ROWS     4      /* lines of big text that can be on screen together */
 #define X2_FRONT_CREDITS  3      /* $8CAA: continues a game starts with */
 
-extern uint8_t front_music;      /* $9FC: chosen on the select screen (there is no sound yet) */
+extern uint8_t front_music;      /* $9FC: chosen on the select screen; whoever starts the program sets it to 1 */
 extern uint8_t front_players;    /* $422: 1 or 2 (two-player play is not in the port yet) */
 extern uint8_t front_credits;    /* $CF0 */
 

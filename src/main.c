@@ -152,6 +152,7 @@ int main(int argc, char *argv[])
 	intro_run();
 	plat_tables(X2_TABLES_MAIN);
 	plat_load(X2_LOAD_FRONT);
+	front_music = 1;                             /* $9FC */
 	for (;;)                                     /* $798A */
 	{
 		FRONT(front_title(); front_select());

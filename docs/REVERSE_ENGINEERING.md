@@ -138,9 +138,24 @@ Only about 2.7 KB is code; the rest is graphics and sample data.
     line (`$9FC`) is on, when play starts and after every "get ready" (`$7A20`,
     `$7DBC`, `$7E46`, `$7EF8`; volume 12); it dies away when fire leaves the title
     (`$86D4`) and is stopped for the shop (`$7CF8`, `$11C08`).
-  * Effects are asked for through `$414` (channel 2) and `$418` (channel 1), which the
-    VBL handler `$2952` passes on. Numbers 0 to `$2E` exist, 2 to 140 frames long;
-    `$15`, `$17`, `$19`, `$1F`, `$23` and `$2E` run until stopped.
+  * Effects are asked for through `$414` (channel 2, YM channel C) and `$418`
+    (channel 1, YM B), which the VBL handler `$2952` passes on; -1 means none, and a
+    later request in the same frame replaces an earlier one. Numbers 0 to `$2E` exist,
+    2 to 140 frames long; `$15`, `$17`, `$19`, `$1F`, `$23` and `$2E` run until
+    stopped. An effect is one channel sounding a tone, the noise or both at a volume
+    that falls; the driver's volume (`$2D0BD`) does not change it. Who asks for what:
+    `$6996` a shot (`2`, only if `$414` is free); `$3A64` an explosion (`$2C` small,
+    `$F` big, on `$418`); `$4AFA` the blasts of `$4A98` (`$F` on both, and at once on
+    channel 0 too - so the bomb's own `$11` at `$4B3E` is never heard); `$6548` the
+    ship's end (`$F` on both); `$4F9C` a bubble (`3`); `$502A` a capsule (`5`, or `$28`
+    for the things whose entry in `$5040` starts with `$FF`: speed-up, autofire, the
+    two energies, power); `$5F4A` homing missiles (`4`); `$494E` a cannon (`$24`);
+    `$46E0` electro ball (`$12`); `$47F0` laser (`$18`); `$443E` (`$19`, while fire is
+    held); `$6C10` when the count at `$434` runs out (`$13`); level 1's `$506D4` when
+    the end creature's arm starts out (`$1A` on `$418`); the menu `$8D54`/`$8D74` (`$B`,
+    a move) and `$8D96` (`$D`, fire); the shop `$11668` (`$B`), `$1171E` and `$10D94`
+    (`$D`: fire, and each hundred counted out), `$12048` (`1`, a monitor about to come
+    on, if nothing else sounds), `$10634`-`$10800` (`$16`, `$17`, `$2E`).
   * What the tune uses of the YM2149: tones on channels B and C, noise alone on
     channel A (now and then on B or C too), no envelopes. Its sequencer steps 19
     times in 64 frames; after a lead-in of 2,694 frames it repeats every 2,336 steps,

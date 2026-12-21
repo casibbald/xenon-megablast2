@@ -53,6 +53,10 @@ static void expect(const char *what, long got, long want)
 
 /* ---- what game.c needs of a platform: nothing of it is used here ---- */
 void plat_load_level(uint8_t level) { (void)level; }
+static long fx_asked[X2_FX_COUNT];
+void sound_effect(uint8_t fx, uint8_t voice) { (void)voice; fx_asked[fx]++; }
+uint8_t sound_effect_asked(uint8_t voice) { (void)voice; return 0xff; }
+uint8_t sound_effects_idle(void) { return 1; }
 const struct x2_level_data *plat_level_data(uint8_t level) { (void)level; return NULL; }
 uint16_t plat_map_tile(uint8_t col, uint16_t row) { (void)col; (void)row; return 0; }
 void plat_set_map_tile(uint8_t col, uint16_t row, uint16_t tile) { (void)col; (void)row; (void)tile; }
@@ -651,5 +655,12 @@ int main(int argc, char *argv[])
 	printf("  %ld frames\n  %s\n", frames - first, log_text);
 
 	printf(failures ? "FAILED: %ld checks\n" : "OK: deals, prices, room and stock by the original's rules; every text as the original types it\n", failures);
+	if (!fx_asked[X2_FX_MOVE] || !fx_asked[X2_FX_SELECT] || !fx_asked[X2_FX_SWITCH])
+	{
+		printf("FAIL: the shop asked for no sound when the mark moved, at fire or when a monitor came on\n");
+		failures++;
+	}
+	printf("sounds asked for: mark %ld, fire and cash %ld, monitors %ld\n", fx_asked[X2_FX_MOVE], fx_asked[X2_FX_SELECT],
+	       fx_asked[X2_FX_SWITCH]);
 	return failures ? 1 : 0;
 }

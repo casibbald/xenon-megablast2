@@ -42,7 +42,6 @@
 #define X2_LOADED_TABLES         /* gen_common.h: the main program's frames come with a level, they are not linked in */
 #include "front.h"
 #include "sound.h"
-#include "gen_sound.h"
 #include "intro.h"
 
 #define X2_CLUT        0
@@ -364,6 +363,8 @@ void plat_init(void)
 	graphicsSetLayerTile(1, 0);              /* behind it: the level */
 	spriteReset();
 	status_init();
+	POKE(VKY_SYS1, PEEK(VKY_SYS1) & (byte)~SYS_PSG_ST);   /* both PSGs in both ears */
+	sound_init();
 }
 
 static void load_block(const struct x2_boss_def *d)
@@ -500,24 +501,25 @@ void plat_wait_frames(uint8_t frames)
  * the window; its player runs fifty times a second, the display sixty, so it is called
  * in five frames of every six.  Nothing here runs on an interrupt: plat_sound_poll()
  * has to be called at least every few frames, and more often for an even beat. ---- */
-static const byte     music_blocks[3] = X2_MUSIC_BLOCKS;
-static const uint16_t music_offsets[3] = X2_MUSIC_OFFSETS;
 static byte sound_part;          /* sixths of a tune frame that are due */
 #ifdef X2_SOUND_STATS
 byte sound_gaps[8];              /* how often a poll found 1, 2, ... frames gone by (for tuning where the polls are) */
 #endif
 
-uint8_t plat_sound_byte(uint8_t track, uint16_t at)
+uint8_t plat_sound_byte(uint16_t at)
 {
-	uint16_t in_blocks = at + music_offsets[track];
-
-	POKE(MMU_MEM_BANK_0 + X2_TABLES_SLOT, music_blocks[track] + (byte)(in_blocks >> 13));
-	return X2_SLOT[in_blocks & 0x1fff];
+	POKE(MMU_MEM_BANK_0 + X2_TABLES_SLOT, (byte)(X2_MUSIC_ADDR >> 13) + (byte)(at >> 13));
+	return X2_SLOT[at & 0x1fff];
 }
 
-void plat_sound_psg(uint8_t value)
+/* The tune on the first PSG, the effects on the second; plat_init() has both in both
+ * ears. */
+void plat_sound_psg(uint8_t chip, uint8_t value)
 {
-	POKE(VKY_PSG_BOTH, value);
+	if (chip)
+		POKE(VKY_PSG1, value);
+	else
+		POKE(VKY_PSG0, value);
 }
 
 void plat_sound_poll(void)
@@ -779,6 +781,10 @@ void plat_front_colours(const uint8_t *rgb, uint8_t lift)
 #pragma code(x2front)
 #pragma data(x2front)
 
+#define pic_wipe    front_pic_wipe       /* pic_draw.c: this block's own copy */
+#define pic_settle  front_pic_settle
+#define pic_zoom    front_pic_zoom
+#include "pic_draw.c"
 #include "front_draw.c"
 #include "front.c"
 
@@ -787,7 +793,17 @@ void plat_front_colours(const uint8_t *rgb, uint8_t lift)
 #pragma code(x2intro)
 #pragma data(x2intro)
 
+#undef pic_wipe
+#undef pic_settle
+#undef pic_zoom
+#define pic_wipe    intro_pic_wipe
+#define pic_settle  intro_pic_settle
+#define pic_zoom    intro_pic_zoom
+#include "pic_draw.c"
 #include "intro.c"
+#undef pic_wipe
+#undef pic_settle
+#undef pic_zoom
 
 /* ---- the shop: a block of its own, loaded with the shop's file over the level's
  * tiles; called with plat_tables(X2_TABLES_SHOP) in force. ---- */
