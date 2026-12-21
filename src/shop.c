@@ -39,7 +39,8 @@ struct sh_slot
 {
 	int16_t state;               /* +0: -9 covered .. 0 nothing but interference; above: ticks until it flickers again */
 	uint8_t item;                /* +6: 0 nothing, an item, X2_SHOP_OUT_OF_STOCK or X2_SHOP_MORE */
-	uint8_t level;               /* of a weapon the ship carries */
+	uint8_t level;               /* of a weapon the ship carries, */
+	uint8_t place;               /* and where on the ship it is */
 	uint8_t at;                  /* where in x2_shop_anims its picture is */
 	uint8_t on;                  /* what the screen has there: 0 interference, 1 a monitor that is on, 2 the cover */
 };
@@ -627,13 +628,16 @@ static void sh_recount(void)
 
 static void sh_carried(void)                           /* $111E2 */
 {
-	uint8_t i, item, level;
+	uint8_t i, n = 0, item, level;
 
 	for (i = 0; i < SH_SLOTS; i++)
-		if (game_shop_carried(i, &item, &level))
-			sh_set(i, item, level);
-		else
-			sh_set(i, 0, 0);
+		sh_set(i, 0, 0);
+	for (i = 0; i < X2_SLOTS; i++)
+		if ((item = game_shop_carried(i, &level)) != 0)
+		{
+			sh_tv[n].place = i;
+			sh_set(n++, item, level);
+		}
 }
 
 static void sh_name(uint8_t item)                      /* $114CE */
@@ -734,7 +738,7 @@ static void sh_sell(void)
 		x2_game.cash += (uint16_t)sh_offer;
 		sh_offer = -1;
 		sh_cash();
-		game_shop_sell(s->item);
+		game_shop_sell(s->place);
 		sh_set(sh_chosen, 0, 0);
 		sh_hush();
 		sh_text(X2_SHOP_TEXT_PAID);

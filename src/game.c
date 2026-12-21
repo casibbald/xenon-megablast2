@@ -165,11 +165,91 @@ static void place_ship(int16_t x, uint16_t scroll)
 	x2_game.fire_count = X2_FIRE_PERIOD;
 	for (i = 0; i < X2_MAX_LAUNCHERS; i++)
 		x2_game.launch_step[i] = 0;
+	x2_game.rear_step = 0;
 	for (i = 0; i < X2_HISTORY; i++)
 	{
 		x2_game.history[i].scroll = x2_game.scroll_y;
 		x2_game.history[i].x = x2_game.ship_x;
 		x2_game.history[i].y = x2_game.ship_y;
+	}
+}
+
+/* ---- the ship's weapons ---- */
+static void save_weapons(void)
+{
+	uint8_t i;
+
+	for (i = 0; i < X2_SLOTS; i++)
+	{
+		x2_game.saved_weapon[i] = x2_game.weapon[i];
+		x2_game.saved_power[i] = x2_game.power[i];
+	}
+	x2_game.saved_cash = x2_game.cash;
+}
+
+static uint8_t weapon_top(uint8_t item)            /* $32: the highest power level it has */
+{
+	return item == X2_ITEM_FORWARD || item == X2_ITEM_DOUBLE || item == X2_ITEM_REAR_SHOT || item == X2_ITEM_SIDE_SHOT ? X2_WEAPON_MAX : 0;
+}
+
+static void fit(uint8_t slot, uint8_t item)
+{
+	x2_game.weapon[slot] = item;
+	x2_game.power[slot] = 0;
+	if (slot >= X2_SLOT_SIDE && slot < X2_SLOT_REAR)
+		x2_game.launch_step[slot - X2_SLOT_SIDE] = 0;
+}
+
+static void raise(uint8_t slot)                    /* $53CA, $5836, $554A */
+{
+	if (x2_game.power[slot] < weapon_top(x2_game.weapon[slot]))
+		x2_game.power[slot]++;
+}
+
+/* What fitting a weapon does to the others ($53DE, $549A, $5A3C, $5B16, $5C70): one the
+ * ship has already goes up a power level; a nose weapon takes the place of the one
+ * there; the rear shot and the side shot push each other out; a weapon for the side
+ * takes the first free place of the four. */
+static void take_weapon(uint8_t item)
+{
+	uint8_t i;
+
+	switch (item)
+	{
+	case X2_ITEM_DOUBLE:
+		if (x2_game.weapon[X2_SLOT_NOSE] == item)
+			raise(X2_SLOT_NOSE);
+		else
+			fit(X2_SLOT_NOSE, item);
+		break;
+	case X2_ITEM_REAR_SHOT:
+		if (x2_game.weapon[X2_SLOT_REAR] == item)
+			raise(X2_SLOT_REAR);
+		else
+		{
+			if (x2_game.weapon[X2_SLOT_EXTRA] == X2_ITEM_SIDE_SHOT)
+				x2_game.weapon[X2_SLOT_EXTRA] = 0;
+			fit(X2_SLOT_REAR, item);
+		}
+		break;
+	case X2_ITEM_SIDE_SHOT:
+		if (x2_game.weapon[X2_SLOT_EXTRA] == item)
+			raise(X2_SLOT_EXTRA);
+		else if (!x2_game.weapon[X2_SLOT_EXTRA])
+		{
+			if (x2_game.weapon[X2_SLOT_REAR] == X2_ITEM_REAR_SHOT)
+				x2_game.weapon[X2_SLOT_REAR] = 0;
+			fit(X2_SLOT_EXTRA, item);
+		}
+		break;
+	default:                                       /* cannon, missile launcher */
+		for (i = X2_SLOT_SIDE; i < X2_SLOT_REAR; i++)
+			if (!x2_game.weapon[i])
+			{
+				fit(i, item);
+				break;
+			}
+		break;
 	}
 }
 
@@ -180,10 +260,7 @@ static void enter_level(uint8_t level)
 	plat_load_level(level);
 	level_data = plat_level_data(level);
 	x2_game.level = level;
-	x2_game.saved_gun = x2_game.gun_level;         /* $3D9C: what the ship has now is what it restarts with */
-	x2_game.saved_rear = x2_game.rear_level;
-	x2_game.saved_launchers = x2_game.launchers;
-	x2_game.saved_cash = x2_game.cash;
+	save_weapons();                                /* $3D9C: what the ship has now is what it restarts with */
 	x2_game.midway_done = 0;
 	x2_game.advice[0] = x2_game.advice[1] = 0;     /* the level sets its advice up afresh ($5097A) */
 	x2_game.game_over = 0;
@@ -209,12 +286,14 @@ void game_enter_level(uint8_t level)
 
 void game_start_level(uint8_t level)
 {
+	uint8_t i;
+
 	x2_game.lives = X2_LIVES;
 	x2_game.score = 0;
 	x2_game.speedup = 0;
-	x2_game.gun_level = 0;
-	x2_game.rear_level = X2_NO_WEAPON;
-	x2_game.launchers = 0;
+	for (i = 0; i < X2_SLOTS; i++)
+		x2_game.weapon[i] = x2_game.power[i] = 0;
+	x2_game.weapon[X2_SLOT_NOSE] = X2_ITEM_FORWARD;    /* $7350 */
 	x2_game.cash = 0;
 	x2_game.autofire = 1;                          /* $7370 */
 	x2_game.protection = 0;                        /* $73B8 */
@@ -250,9 +329,13 @@ static void kill_ship(void)
  * was there.  The original then shows "GET READY PLAYER 1" ($7622). */
 static void resume(void)
 {
-	x2_game.gun_level = x2_game.saved_gun;         /* $755E, $75D8 */
-	x2_game.rear_level = x2_game.saved_rear;
-	x2_game.launchers = x2_game.saved_launchers;   /* $755E fits the saved weapons again */
+	uint8_t i;
+
+	for (i = 0; i < X2_SLOTS; i++)                 /* $755E, $75D8: the saved weapons are fitted again */
+	{
+		x2_game.weapon[i] = x2_game.saved_weapon[i];
+		x2_game.power[i] = x2_game.saved_power[i];
+	}
 	x2_game.cash = x2_game.saved_cash;
 	game_resume_at(x2_game.checkpoint_x, x2_game.checkpoint_scroll);
 	x2_game.resumed = 1;
@@ -876,7 +959,7 @@ static void hit_enemy(uint8_t slot, uint8_t damage);
  * weapons and so on) - they are collected without effect. */
 static void take(uint8_t what)
 {
-	uint8_t i;
+	uint8_t i, slot = 0;
 
 	switch (what)
 	{
@@ -896,23 +979,28 @@ static void take(uint8_t what)
 		if (x2_game.energy > X2_SHIP_ENERGY)
 			x2_game.energy = X2_SHIP_ENERGY;
 		break;
-	case X2_PICK_REAR_SHOT:                        /* fitted, or one level more ($5836) */
-		if (x2_game.rear_level == X2_NO_WEAPON)
-			x2_game.rear_level = 0;
-		else if (x2_game.rear_level < X2_WEAPON_MAX)
-			x2_game.rear_level++;
+	case X2_PICK_REAR_SHOT:
+		take_weapon(X2_ITEM_REAR_SHOT);
 		break;
-	case X2_PICK_LAUNCHER:                         /* $5C70: the next free place beside the ship */
-		if (x2_game.launchers < X2_MAX_LAUNCHERS)
-			x2_game.launch_step[x2_game.launchers++] = 0;
+	case X2_PICK_SIDE_SHOT:
+		take_weapon(X2_ITEM_SIDE_SHOT);
 		break;
-	case X2_PICK_POWER:                            /* the weakest weapon that is not at its top level */
-		if (x2_game.gun_level < X2_WEAPON_MAX
-		    && (x2_game.rear_level == X2_NO_WEAPON || x2_game.gun_level <= x2_game.rear_level
-		        || x2_game.rear_level >= X2_WEAPON_MAX))
-			x2_game.gun_level++;
-		else if (x2_game.rear_level != X2_NO_WEAPON && x2_game.rear_level < X2_WEAPON_MAX)
-			x2_game.rear_level++;
+	case X2_PICK_LAUNCHER:
+		take_weapon(X2_ITEM_CANNON);
+		break;
+	case X2_PICK_ROCKETS:
+		take_weapon(X2_ITEM_MISSILES);
+		break;
+	case X2_PICK_POWER:                            /* $5126: the weakest weapon that is not at its top level */
+		what = 0x7f;
+		for (i = 0; i < X2_SLOTS; i++)
+			if (x2_game.weapon[i] && x2_game.power[i] != weapon_top(x2_game.weapon[i]) && x2_game.power[i] < what)
+			{
+				what = x2_game.power[i];
+				slot = i;
+			}
+		if (what != 0x7f)
+			x2_game.power[slot]++;
 		break;
 	case X2_PICK_ZAPPER:                           /* everything that can be hit is hit hard */
 		for (i = 0; i < X2_MAX_ENEMIES; i++)
@@ -936,38 +1024,25 @@ static void collect(uint8_t what)
 }
 
 /* ---- the shop's dealings with the ship ----
- * The original walks the list of the ship's weapons ($AEA); the standard gun (object
- * type $94) is not in what it offers to buy back ($111F6).  Here the ship can carry a
- * rear shot and up to four cannons (the side launchers). */
-uint8_t game_shop_carried(uint8_t n, uint8_t *item, uint8_t *level)
+ * The original walks the list of the ship's weapons ($AEA) and offers to buy all but
+ * the forward shot (object type $94, $111F6); here they are taken place by place. */
+uint8_t game_shop_carried(uint8_t slot, uint8_t *level)
 {
-	if (x2_game.rear_level != X2_NO_WEAPON)
-	{
-		if (n == 0)
-		{
-			*item = X2_ITEM_REAR_SHOT;
-			*level = x2_game.rear_level;
-			return 1;
-		}
-		n--;
-	}
-	if (n >= x2_game.launchers)
-		return 0;
-	*item = X2_ITEM_CANNON;
-	*level = 0;
-	return 1;
+	*level = x2_game.power[slot];
+	return x2_game.weapon[slot] == X2_ITEM_FORWARD ? 0 : x2_game.weapon[slot];
 }
 
-void game_shop_sell(uint8_t item)                  /* $6474 */
+void game_shop_sell(uint8_t slot)                  /* $6474 */
 {
-	if (item == X2_ITEM_REAR_SHOT)
-		x2_game.rear_level = X2_NO_WEAPON;
-	else if (item == X2_ITEM_CANNON && x2_game.launchers)
-		x2_game.launchers--;
+	x2_game.weapon[slot] = 0;
 }
 
+/* $11024.  A weapon needs its place free, or to be the one there and below its top
+ * level; a nose weapon also goes where the forward shot is. */
 uint8_t game_shop_room(uint8_t item)
 {
+	uint8_t i, slot = X2_SLOT_EXTRA, there;
+
 	switch (item)
 	{
 	case X2_ITEM_SPEEDUP:
@@ -978,27 +1053,42 @@ uint8_t game_shop_room(uint8_t item)
 	case X2_ITEM_AUTOFIRE:
 		return x2_game.autofire != 3;
 	case X2_ITEM_POWERUP:                          /* $1114A: a weapon that is not at its top level */
-		return x2_game.gun_level != X2_WEAPON_MAX
-		       || (x2_game.rear_level != X2_NO_WEAPON && x2_game.rear_level != X2_WEAPON_MAX);
-	case X2_ITEM_REAR_SHOT:                        /* $110D2: nothing at the back, or a rear shot below its top level */
-		return x2_game.rear_level == X2_NO_WEAPON || x2_game.rear_level != X2_WEAPON_MAX;
+		for (i = 0; i < X2_SLOTS; i++)
+			if (x2_game.weapon[i] && x2_game.power[i] != weapon_top(x2_game.weapon[i]))
+				return 1;
+		return 0;
 	case X2_ITEM_CANNON:                           /* $2BBC: a free place beside the ship */
-		return x2_game.launchers < X2_MAX_LAUNCHERS;
+	case X2_ITEM_MISSILES:
+		for (i = X2_SLOT_SIDE; i < X2_SLOT_REAR; i++)
+			if (!x2_game.weapon[i])
+				return 1;
+		return 0;
 	case X2_ITEM_EXTRA_LIFE:
 		return x2_game.lives != X2_LIVES_MAX;
 	case X2_ITEM_PROTECTION:
 		return !x2_game.protection;
+	case X2_ITEM_DOUBLE:
+		slot = X2_SLOT_NOSE;
+		break;
+	case X2_ITEM_REAR_SHOT:
+		slot = X2_SLOT_REAR;
+		break;
+	case X2_ITEM_SIDE_SHOT:
+		break;
 	default:
 		return 1;
 	}
+	there = x2_game.weapon[slot];
+	if (there == item)
+		return x2_game.power[slot] != weapon_top(item);
+	return !there || (slot == X2_SLOT_NOSE && there == X2_ITEM_FORWARD);
 }
 
 void game_shop_buy(uint8_t item)
 {
 	static const uint8_t picks[] = {X2_ITEM_SPEEDUP, X2_PICK_SPEED, X2_ITEM_HEALTH_1, X2_PICK_ENERGY_HALF,
 	                                X2_ITEM_HEALTH_2, X2_PICK_ENERGY_FULL, X2_ITEM_AUTOFIRE, X2_PICK_AUTOFIRE,
-	                                X2_ITEM_REAR_SHOT, X2_PICK_REAR_SHOT, X2_ITEM_POWERUP, X2_PICK_POWER,
-	                                X2_ITEM_CANNON, X2_PICK_LAUNCHER};
+	                                X2_ITEM_POWERUP, X2_PICK_POWER};
 	uint8_t i;
 
 	for (i = 0; i < sizeof(picks); i += 2)         /* most of the shop's goods are the things capsules hold */
@@ -1008,15 +1098,17 @@ void game_shop_buy(uint8_t item)
 		x2_game.lives++;
 	else if (item == X2_ITEM_PROTECTION)           /* $517E */
 		x2_game.protection = 1;
+	else if (item == X2_ITEM_REAR_SHOT || item == X2_ITEM_SIDE_SHOT || item == X2_ITEM_DOUBLE || item == X2_ITEM_CANNON
+	         || item == X2_ITEM_MISSILES)
+		take_weapon(item);
 }
 
 void game_shop_done(void)
 {
 	x2_game.shop_due = 0;
-	x2_game.saved_gun = x2_game.gun_level;
-	x2_game.saved_rear = x2_game.rear_level;
-	x2_game.saved_launchers = x2_game.launchers;
-	x2_game.saved_cash = x2_game.cash;
+	if (!x2_game.weapon[X2_SLOT_NOSE])             /* $5D76: a ship without a nose weapon gets the forward shot */
+		fit(X2_SLOT_NOSE, X2_ITEM_FORWARD);
+	save_weapons();
 }
 
 static void update_pickup(struct x2_enemy *e)
@@ -1119,10 +1211,7 @@ static void start_fixed(const struct x2_fixed *f)
 	{
 		x2_game.checkpoint_x = (int16_t)f->x;
 		x2_game.checkpoint_scroll = f->scroll;
-		x2_game.saved_gun = x2_game.gun_level;     /* $3D96: cash and weapons as they are now */
-		x2_game.saved_rear = x2_game.rear_level;
-		x2_game.saved_launchers = x2_game.launchers;
-		x2_game.saved_cash = x2_game.cash;
+		save_weapons();                            /* $3D96: cash and weapons as they are now */
 		return;
 	}
 	if (d->kind == X2_FIXED_NONE)
@@ -1992,62 +2081,111 @@ static void spawn_shot(int8_t dx, int8_t dy, int8_t off_x, int8_t off_y, uint16_
 		}
 }
 
-/* $2BD0: where the side launchers sit, from the ship; the places fill in this order. */
+/* $2BD0: where the pods at the side sit, from the ship; the places fill in this order. */
 static const int8_t launcher_dx[X2_MAX_LAUNCHERS] = {-26, 26, -44, 44};
 static const int8_t launcher_dy[X2_MAX_LAUNCHERS] = {16, 16, 24, 24};
 
-/* For the display: launcher n's pod and flame frames and its place. */
-uint8_t game_launcher(uint8_t n, uint16_t *pod, uint16_t *flame, int16_t *x, int16_t *y)
+/* What shows of the weapons: n = 0..3 the pods, 4..7 the flames under the cannons
+ * ($44E8), 8 the double shot's guns on the nose ($5444), 9 the rear gun ($5ACA). */
+uint8_t game_fitting(uint8_t n, uint16_t *frame, int16_t *x, int16_t *y)
 {
-	if (n >= x2_game.launchers || x2_game.dying || x2_game.game_over)
+	uint8_t k = n & 3, item, step;
+
+	if (x2_game.dying || x2_game.game_over)
 		return 0;
-	*pod = x2_launcher_frames[x2_game.launch_step[n]];
-	*flame = x2_pod_flame_frames[x2_game.flame & 3];
-	*x = x2_game.ship_x + launcher_dx[n];
-	*y = x2_game.ship_y + launcher_dy[n];
-	return 1;
+	*x = x2_game.ship_x;
+	*y = x2_game.ship_y;
+	if (n == 8)
+	{
+		*frame = x2_nose_frame;
+		return x2_game.weapon[X2_SLOT_NOSE] == X2_ITEM_DOUBLE;
+	}
+	if (n == 9)
+	{
+		*frame = x2_rear_gun_frames[x2_game.rear_step];
+		return x2_game.weapon[X2_SLOT_REAR] == X2_ITEM_REAR_SHOT;
+	}
+	item = x2_game.weapon[X2_SLOT_SIDE + k];
+	step = x2_game.launch_step[k];
+	*x += launcher_dx[k];
+	*y += launcher_dy[k];
+	if (n >= 4)
+	{
+		*frame = x2_pod_flame_frames[x2_game.flame & 3];
+		return item == X2_ITEM_CANNON;
+	}
+	if (item == X2_ITEM_CANNON)
+		*frame = x2_launcher_frames[step];
+	else
+		*frame = x2_rocket_pod_frames[step < 2 ? 0 : step - 1];
+	return item != 0;
 }
 
-/* $4902: a side launcher rides beside the ship.  A press of fire while it is at rest
- * starts its launch frames; on the second of them a missile leaves from 11 lines
- * above it ($4966) and flies straight up ($4E50). */
+static void spawn_from(uint8_t kind, int16_t x, int16_t y, uint16_t frame, uint8_t damage, int8_t dy)
+{
+	uint8_t j;
+
+	for (j = 0; j < X2_MAX_SHOTS; j++)
+		if (!x2_game.shots[j].active)
+		{
+			x2_game.shots[j].active = 1;
+			x2_game.shots[j].kind = kind;
+			x2_game.shots[j].age = 0;
+			x2_game.shots[j].frame = frame;
+			x2_game.shots[j].damage = damage;
+			x2_game.shots[j].dx = 0;
+			x2_game.shots[j].dy = dy;
+			x2_game.shots[j].x = x;
+			x2_game.shots[j].y = y;
+			return;
+		}
+}
+
+/* The pods beside the ship.  A press of fire while one is at rest starts its launch
+ * frames.  A cannon ($4902) lets a missile go on the second of them, from 11 lines
+ * above it, which flies straight up ($4E50).  A missile launcher ($49C8) shows its
+ * first one a tick later and lets two small missiles go with it, from 16 lines above
+ * and 3 left and 5 right of it; they fly as shots do ($6086). */
 static void update_launchers(uint8_t pressed)
 {
-	uint8_t i, j;
+	uint8_t i, cannon;
+	int16_t x, y;
 
 	x2_game.flame++;
-	for (i = 0; i < x2_game.launchers; i++)
+	for (i = 0; i < X2_MAX_LAUNCHERS; i++)
 	{
-		if (x2_game.launch_step[i] && ++x2_game.launch_step[i] == X2_LAUNCH_STEPS)
+		if (!x2_game.weapon[X2_SLOT_SIDE + i])
+			continue;
+		cannon = x2_game.weapon[X2_SLOT_SIDE + i] == X2_ITEM_CANNON;
+		if (x2_game.launch_step[i] && ++x2_game.launch_step[i] == (cannon ? X2_LAUNCH_STEPS : X2_ROCKET_STEPS))
 			x2_game.launch_step[i] = 0;
 		if (x2_game.launch_step[i] == 2)
 		{
-			for (j = 0; j < X2_MAX_SHOTS; j++)
-				if (!x2_game.shots[j].active)
-				{
-					x2_game.shots[j].active = 1;
-					x2_game.shots[j].kind = X2_SHOT_MISSILE;
-					x2_game.shots[j].age = 0;
-					x2_game.shots[j].frame = x2_missile_frames[0];
-					x2_game.shots[j].damage = X2_MISSILE_DAMAGE;
-					x2_game.shots[j].dx = 0;
-					x2_game.shots[j].dy = -X2_MISSILE_SPEED;
-					x2_game.shots[j].x = x2_game.ship_x + launcher_dx[i];
-					x2_game.shots[j].y = x2_game.ship_y + launcher_dy[i] - 11;
-					break;
-				}
+			x = x2_game.ship_x + launcher_dx[i];
+			y = x2_game.ship_y + launcher_dy[i];
+			if (cannon)
+				spawn_from(X2_SHOT_MISSILE, x, y - 11, x2_missile_frames[0], X2_MISSILE_DAMAGE, -X2_MISSILE_SPEED);
+			else
+			{
+				spawn_from(X2_SHOT_ROCKET, x - 3, y - 16, x2_rocket_frames[0], 1, -X2_SHOT_SPEED);
+				spawn_from(X2_SHOT_ROCKET, x + 5, y - 16, x2_rocket_frames[0], 1, -X2_SHOT_SPEED);
+			}
 		}
 		else if (pressed && x2_game.launch_step[i] == 0)
 			x2_game.launch_step[i] = 1;
 	}
 }
 
-/* $43B8: the standard gun fires a pair of shots straight up: a volley when fire is
- * pressed ($104A) and, while it is held, another whenever a count that goes down by the
- * autofire level each tick runs out ($6C40) - every eighth tick to start with. */
+/* Fire: a volley when it is pressed ($104A) and, while it is held, another whenever a
+ * count that goes down by the autofire level each tick runs out ($6C40) - every eighth
+ * tick to start with.  Each weapon answers in its own way:
+ *   forward shot ($5DC8)  one shot straight up from the nose;
+ *   double shot ($43B8)   two, side by side;
+ *   rear shot ($5E18)     one straight back;
+ *   side shot ($5DE8)     one to the left and one to the right. */
 static void fire_gun(uint8_t pad)
 {
-	uint8_t fire = (pad & X2_PAD_FIRE) && !x2_game.fire_held;
+	uint8_t fire = (pad & X2_PAD_FIRE) && !x2_game.fire_held, p = x2_game.power[X2_SLOT_NOSE];
 
 	if (!(pad & X2_PAD_FIRE))
 		x2_game.fire_count = X2_FIRE_PERIOD;
@@ -2057,13 +2195,30 @@ static void fire_gun(uint8_t pad)
 		fire = 1;
 	}
 	update_launchers(fire);
+	if (x2_game.rear_step && ++x2_game.rear_step == X2_REAR_STEPS)
+		x2_game.rear_step = 0;
 	if (fire)
 	{
 		x2_game.volleys++;
-		spawn_shot(0, -X2_SHOT_SPEED, -5, -12, x2_gun_frames[x2_game.gun_level], x2_game.gun_level);
-		spawn_shot(0, -X2_SHOT_SPEED, 6, -12, x2_gun_frames[x2_game.gun_level], x2_game.gun_level);
-		if (x2_game.rear_level != X2_NO_WEAPON)    /* $5E18: one shot straight back */
-			spawn_shot(0, X2_SHOT_SPEED, 0, 18, x2_rear_frames[x2_game.rear_level], x2_game.rear_level);
+		if (x2_game.weapon[X2_SLOT_NOSE] == X2_ITEM_DOUBLE)
+		{
+			spawn_shot(0, -X2_SHOT_SPEED, -5, -12, x2_gun_frames[p], p);
+			spawn_shot(0, -X2_SHOT_SPEED, 6, -12, x2_gun_frames[p], p);
+		}
+		else
+			spawn_shot(0, -X2_SHOT_SPEED, 0, -6, x2_gun_frames[p], p);
+		if (x2_game.weapon[X2_SLOT_REAR] == X2_ITEM_REAR_SHOT)
+		{
+			p = x2_game.power[X2_SLOT_REAR];
+			spawn_shot(0, X2_SHOT_SPEED, 0, 18, x2_rear_frames[p], p);
+			x2_game.rear_step = 1;
+		}
+		if (x2_game.weapon[X2_SLOT_EXTRA] == X2_ITEM_SIDE_SHOT)
+		{
+			p = x2_game.power[X2_SLOT_EXTRA];
+			spawn_shot(-X2_SHOT_SPEED, 0, -2, -3, x2_left_frames[p], p);
+			spawn_shot(X2_SHOT_SPEED, 0, 2, -3, x2_right_frames[p], p);
+		}
 	}
 	x2_game.fire_held = (pad & X2_PAD_FIRE) != 0;
 }
@@ -2091,6 +2246,8 @@ static void move_shots(void)
 			x2_game.shots[i].active = 0;
 			continue;
 		}
+		if (x2_game.shots[i].kind == X2_SHOT_ROCKET)   /* $3108: two pictures, a tick each */
+			x2_game.shots[i].frame = x2_rocket_frames[++x2_game.shots[i].age & 1];
 		if (x2_game.shots[i].kind == X2_SHOT_MISSILE)  /* $4E50: its frame's box, not its position */
 		{
 			x2_game.shots[i].frame = x2_missile_frames[(++x2_game.shots[i].age >> 1) & 3];

@@ -459,7 +459,7 @@ static int which;
 
 static void check(int n)
 {
-	static const int carried[SH_SLOTS] = {8, 15, 15};
+	static const int carried[SH_SLOTS] = {15, 15, 8};    /* in the order of the ship's places */
 	/* level 1's shop half-way sells nothing dearer than 600, whatever the cash ($7D36) */
 	static const int goods[SH_SLOTS] = {2, 3, 4, 5, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26};
 	static const int page2[SH_SLOTS] = {26, 22, 26, 24, 26, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 27};
@@ -482,8 +482,8 @@ static void check(int n)
 			break;
 		case 2:                              /* sold */
 			expect("cash after the sale", (long)x2_game.cash, (long)cash_before + 1500);
-			expect("rear shot gone", x2_game.rear_level, X2_NO_WEAPON);
-			expect("its monitor empty", sh_tv[0].item, 0);
+			expect("rear shot gone", x2_game.weapon[X2_SLOT_REAR], 0);
+			expect("its monitor empty", sh_tv[2].item, 0);
 			expect("no offer left", sh_offer, -1);
 			break;
 		case 3:                              /* a cannon asked about; next the SELL button */
@@ -492,7 +492,7 @@ static void check(int n)
 			break;
 		case 4:
 			expect("cash after two sales", (long)x2_game.cash, (long)cash_before + 3500);
-			expect("cannons left", x2_game.launchers, 1);
+			expect("cannons left", (x2_game.weapon[1] != 0) + (x2_game.weapon[2] != 0), 1);
 			break;
 		case 5:                              /* buying */
 			expect("the first monitor that differs from the goods", items_of(goods), 0);
@@ -546,8 +546,8 @@ static void check(int n)
 			break;
 		case 7:
 			expect("autofire", x2_game.autofire, 2);
-			expect("power: the gun first", x2_game.gun_level * 10 + x2_game.rear_level, 10 + 0);
-			expect("cannons", x2_game.launchers, 1);
+			expect("power: the gun first", x2_game.power[X2_SLOT_NOSE] * 10 + x2_game.power[X2_SLOT_REAR], 10 + 0);
+			expect("cannons", x2_game.weapon[X2_SLOT_SIDE], X2_ITEM_CANNON);
 			for (i = 0; i < SH_SLOTS - 1; i++)
 				if (sh_tv[i].item && sh_tv[i].item <= X2_SHOP_ITEMS && x2_shop_prices[sh_tv[i].item - 1] > x2_game.cash)
 					fail("something on offer that the cash does not reach");
@@ -562,7 +562,7 @@ static void start(int level, uint32_t cash, uint16_t limit)
 	x2_game.level = (uint8_t)level;
 	x2_game.lives = 3;
 	x2_game.energy = X2_SHIP_ENERGY;
-	x2_game.rear_level = X2_NO_WEAPON;
+	x2_game.weapon[X2_SLOT_NOSE] = X2_ITEM_FORWARD;
 	x2_game.autofire = 1;
 	x2_game.cash = cash;
 	x2_game.price_limit = limit;
@@ -599,19 +599,20 @@ int main(int argc, char *argv[])
 	printf("shop, level 1 half-way: a rear shot and a cannon sold, advice and health bought\n");
 	load(dir, bin);
 	start(1, 1000, 600);
-	x2_game.gun_level = 1;
-	x2_game.rear_level = 1;
-	x2_game.launchers = 2;
+	x2_game.power[X2_SLOT_NOSE] = 1;
+	x2_game.weapon[X2_SLOT_REAR] = X2_ITEM_REAR_SHOT;
+	x2_game.power[X2_SLOT_REAR] = 1;
+	x2_game.weapon[1] = x2_game.weapon[2] = X2_ITEM_CANNON;
 	which = 1;
-	/* sell: ask about the rear shot, sell it; right to a cannon, ask; up to the buttons (SELL), deal; left to EXIT.
+	/* sell: right twice to the rear shot, ask, sell it; left to a cannon, ask; up to the buttons (SELL), deal; left to EXIT.
 	 * buy: advice asked and bought (fire twice); right twice to health 1: asked, no room; again with less energy; EXIT. */
-	script = "0f1f2rf3uf4lf" "5f6f7rrff8ff9ulf";
+	script = "0rrf1f2lf3uf4lf" "5f6f7rrff8ff9ulf";
 	shop_run(X2_SHOP_MID);
 	if (*script)
 		fail("the shop closed before the script was through");
 	expect("checks run", checks_done > 20, 1);
 	expect("the shop is over for the game", x2_game.shop_due, 0);
-	expect("what the ship restarts with", x2_game.saved_cash == x2_game.cash && x2_game.saved_rear == X2_NO_WEAPON && x2_game.saved_launchers == 1, 1);
+	expect("what the ship restarts with", x2_game.saved_cash == x2_game.cash && !x2_game.saved_weapon[X2_SLOT_REAR] && x2_game.saved_weapon[1] == X2_ITEM_CANNON && !x2_game.saved_weapon[2], 1);
 	expect("doors and shutter closed again", sh_open * 100 + sh_shut, 4868);
 	expect("every monitor covered again", sh_tv[0].on + sh_tv[19].on, 4);
 	expect("frames to open: 17, the monitors on: 12, the hand: 35, and the first text's", phases[0], 17 + 12 + 35 + first_text);
@@ -621,7 +622,7 @@ int main(int argc, char *argv[])
 	load(dir, bin);
 	first = frames;
 	start(3, 20000, 6000);
-	x2_game.rear_level = 0;
+	x2_game.weapon[X2_SLOT_REAR] = X2_ITEM_REAR_SHOT;
 	which = 2;
 	script = "uf"                            /* selling: EXIT */
 	         "0luuf1"                        /* the more sign: left wraps to the fifth monitor, up to the buttons, up to the last row */

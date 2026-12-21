@@ -18,7 +18,7 @@ static void draw_objects(void)
 {
 	static uint8_t spare_slot[X2_MAX_ENEMIES];
 	uint8_t i, n, k, pass, spare, used;
-	uint16_t frame, flame;
+	uint16_t frame;
 	int16_t x, y;
 
 	if (game_ship_visible())
@@ -49,12 +49,9 @@ static void draw_objects(void)
 		if (game_boss_sprite(n, &frame, &x, &y))
 			plat_show_sprite(spare_slot[used++], frame, x, y);
 	plat_place_block(game_block(&x, &y), x, y);
-	for (n = 0; n < X2_MAX_LAUNCHERS && used + 1 < spare; n++)   /* so do the side launchers: pod and flame */
-		if (game_launcher(n, &frame, &flame, &x, &y))
-		{
+	for (n = 0; n < X2_FITTINGS && used < spare; n++)           /* and what shows of the ship's weapons */
+		if (game_fitting(n, &frame, &x, &y))
 			plat_show_sprite(spare_slot[used++], frame, x, y);
-			plat_show_sprite(spare_slot[used++], flame, x, y);
-		}
 	for (pass = 0; pass < 3 && used < spare; pass++)
 		for (n = 0; n < X2_SNAKES && used < spare; n++)
 			for (k = pass == 0 ? 0 : pass; k < X2_SNAKE_PARTS && used < spare; k += pass == 0 ? X2_SNAKE_PARTS : 2)

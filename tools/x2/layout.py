@@ -10,8 +10,8 @@ end's code in RAM block 5.
     $10000  tiles of the level           11 blocks   (two Vicky tile sets: $10000, $20000)
             (before the first level: the intro's pictures, and at $1A000 its code)
     $26000  the level's map, and at $29000 the small second map of the end creature
-    $2A000  the level's sprites          15 blocks
-    $48000  the sprites every level uses  7 blocks
+    $2A000  the level's sprites          13 blocks
+    $44000  the sprites every level uses  9 blocks
     $56000  tables: main, paths, solid    3 blocks, one at a time in slot 5
     $5C000  the level's map as it was loaded (play changes the one at $26000)
     $60000  the front end's picture      320 x 240
@@ -24,8 +24,8 @@ RAM_END = 0x80000
 TILES_ADDR, TILES_SIZE = 0x10000, 11 * BLOCK
 MAP_ADDR, MAP_SIZE = 0x26000, 300 * 20 * 2
 BLOCK_MAP_ADDR = 0x29000
-LEVEL_SPRITES_ADDR, LEVEL_SPRITES_SIZE = 0x2A000, 15 * BLOCK
-MAIN_SPRITES_ADDR, MAIN_SPRITES_SIZE = 0x48000, 7 * BLOCK
+LEVEL_SPRITES_ADDR, LEVEL_SPRITES_SIZE = 0x2A000, 13 * BLOCK
+MAIN_SPRITES_ADDR, MAIN_SPRITES_SIZE = 0x44000, 9 * BLOCK   # grows with the weapons the game gets
 TABLES_MAIN_ADDR, TABLES_PATHS_ADDR, TABLES_SOLID_ADDR = 0x56000, 0x58000, 0x5A000
 MAP_COPY_ADDR = 0x5C000                     # 12,000 bytes; the rest of its two blocks is free
 FRONT_BITMAP_ADDR = 0x60000                 # 320 x 240, one byte a pixel
@@ -61,8 +61,8 @@ SLOT_ADDR = TABLES_SLOT * BLOCK             # $A000: where a table block is read
 # The main block: what the level's tables are compiled to (src/f256k_level.c).  The
 # program finds the first two at these places; everything else through the first.
 MAIN_HEAD, MAIN_HEAD_SIZE = SLOT_ADDR, 0x80             # struct x2_level_data
-MAIN_FRAMES, MAIN_FRAMES_SIZE = SLOT_ADDR + 0x80, 0xA80  # x2_main_frames
-MAIN_REST = SLOT_ADDR + 0xB00                           # the level's own tables
+MAIN_FRAMES, MAIN_FRAMES_SIZE = SLOT_ADDR + 0x80, 0xB80  # x2_main_frames: room for 196
+MAIN_REST = SLOT_ADDR + 0xC00                           # the level's own tables
 # The paths block is compiled at an address of its own that reads the same through the
 # slot (oscar64 keeps the low 16 bits of an address for pointers).
 PATHS_LINK = 0x10000 + SLOT_ADDR

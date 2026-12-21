@@ -34,9 +34,10 @@ def main():
     with open(os.path.join(common, "palette.clut"), "wb") as fh:
         fh.write(export.clut(pal))
     ship = export.ship_frames(main_img, main_index)
-    gun = export.shot_frame_ids(main_img, main_index, export.SHOT_FORWARD)
-    rear = export.shot_frame_ids(main_img, main_index, export.SHOT_REAR)
+    shots = [export.shot_frame_ids(main_img, main_index, first)
+             for first in (export.SHOT_LEFT, export.SHOT_FORWARD, export.SHOT_RIGHT, export.SHOT_REAR)]
     launcher = export.launcher_frames(main_img, main_index)
+    fittings = export.fitting_frames(main_img, main_index)
     report = [dict(common_sprite_frames=len(frames), sprite_bytes=size, oversize_sprites=oversize),
               title.export(main_img, os.path.join(out, "title"), a.src)]
     with open(os.path.join(a.dir, "bin", "intro_40000.bin"), "rb") as fh:
@@ -55,7 +56,8 @@ def main():
     # The C tables only list the sprite frames the game data names, renumbered without gaps:
     # the ones every level needs first (from the main program), then the level's own.
     used = [enemies.frames_used(en) for _, _, en in levels]
-    main_used = sorted({0, *ship, *gun, *rear, *(f for part in launcher for f in part)} | {f for u in used for f in u if f < len(main_index)})
+    main_used = sorted({0, *ship, *(f for part in shots for f in part), *(f for part in launcher for f in part),
+                        fittings[0], *(f for part in fittings[1:] for f in part)} | {f for u in used for f in u if f < len(main_index)})
     main_map = {f: i for i, f in enumerate(main_used)}
     # The F256 loads only the cells of those frames, so its offsets are into trimmed copies.
     with open(os.path.join(common, "main_sprites.bin"), "rb") as fh:
@@ -66,8 +68,9 @@ def main():
     report.append(shop.export(main_img, modules, os.path.join(out, "shop"), a.src, layout))
     layout.write_header(os.path.join(a.src, "gen_layout.h"))
     export.write_common_header(os.path.join(a.src, "gen_common.h"), main_entries,
-                               [main_map[f] for f in ship], [main_map[f] for f in gun], [main_map[f] for f in rear],
+                               [main_map[f] for f in ship], [[main_map[f] for f in part] for part in shots],
                                [[main_map[f] for f in part] for part in launcher],
+                               [main_map[fittings[0]]] + [[main_map[f] for f in part] for part in fittings[1:]],
                                enemies.sine_table(main_img), *enemies.bullet_directions(main_img))
     for (n, lv, en), u in zip(levels, used):
         own = sorted(f for f in u if f >= len(main_index))

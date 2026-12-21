@@ -239,9 +239,12 @@ sheets are in memory order and mostly unnamed.
 
 ### Shots and the gun
 
-* The standard gun is an object (type `$C0`, handler `$43B8`) that follows the ship. On
-  the fire flag (`$A6A`, latched once per tick from `$A01`) it calls `$6990` twice:
-  velocity (0, -9), offsets (-5, -12) and (+6, -12) from the ship, frame table `$2FBE`.
+* The standard gun (shop item 1, weapon type `$94`, handler `$5DC8`) is not drawn. On
+  the fire flag (`$A6A`, latched once per tick from `$A01`) it calls `$6990` once:
+  velocity (0, -9), offset (0, -6) from the ship, frame table `$2FBE`. An earlier
+  version of these notes took `$43B8` for it; that is the **double shot** (item 14,
+  type `$C0`), which is drawn on the ship's nose (sprite `$2BC3E`) and calls `$6990`
+  twice, offsets (-5, -12) and (+6, -12).
 * `$6990` allocates an object in list `$BAE`: type `$10`, update `$6086`, draw `$1CD6`,
   velocity in `$2A`/`$2E`, power level in `$42`.
 * `$6086` adds the velocity each tick, retires the shot once x >= `$138` or y >= `$C0`
@@ -331,9 +334,33 @@ sheets are in memory order and mostly unnamed.
   it.
 * When play resumes after a lost life the weapons are fitted again from the list saved
   at the restart point (`$755E`), so anything collected after that point is lost.
-* Weapons are objects in seven slots at `$C66`; the standard gun and the rear shot have
-  levels 0-2 (`$42`, top level in `$32`). A shot's damage is its weapon's level + 1 and
-  its picture comes from the table at `$2FBE` (three per weapon).
+* Weapons are objects in seven slots at `$C66` (six bytes each: type, object): slot 0
+  the nose, slots 1-4 the places at the sides (filled in order), slot 5 the rear,
+  slot 6 one more. The standard gun, the double shot, the rear shot and the side shot
+  have levels 0-2 (`$42`, top level in `$32`). A plain shot's damage is its weapon's
+  level + 1 and its picture comes from the table at `$2FB2`: three each for left,
+  forward (`$2FBE`), right (`$2FCA`) and back (`$2FD6`).
+* **Rear shot** (item 8, `$5E18`, slot 5): velocity (0, 9) from (0, 18); the gun at
+  the tail is drawn with the animation at `$302A` (rest and four frames after a shot).
+* **Side shot** (item 10, `$5DE8`, slot 6): (-9, 0) from (-2, -3) and (9, 0) from
+  (2, -3). It and the rear shot exclude each other: fitting one takes the other off.
+* **Missile launcher** (item 17, `$49C8`, a side place, one level): pod animation
+  `$348C` (rest and six frames). One tick after a press it lets go two plain shots
+  (animation `$3108`, two frames) from (-3, -16) and (5, -16) of the pod, 9 lines a
+  tick, damage 1.
+* Not ported yet, as far as they are decoded: flamer (item 20, `$4402`: two flame
+  objects a tick while fire is held, `$5FF2`, up 12 a tick with a random drift);
+  bomb (21, `$5E5A`/`$4B12`: one at a time, rises 6 a tick, waits 3, then four blasts
+  and 8 damage to everything within 32); homing missile (23, `$5F0C`/`$4210`: four,
+  each steering one of eight directions a tick toward a target); mines (9 and 13,
+  `$4BAC`: held fire sends one up 12 a tick, steered with the stick, exploding on
+  release); electro ball (11, `$469A`); drone (19, `$454A`); laser (18,
+  `$47A8`/`$4848`); dive (16, `$CA0`); super Nashwan power (6, `$CA2`, `$5240`);
+  shades (25, `$C90`).
+* What a weapon may be bought over (`$11024`): a nose weapon replaces the forward
+  shot or raises the same weapon; a side weapon needs a free place; the rear and
+  slot 6 take a weapon when empty, or the same weapon below its top level. `$5D76`
+  puts the forward shot back when the nose is empty (on leaving the shop).
 * **Credit bubbles**: each wave is registered in an 8-entry table (`$43C`) with its
   object count. Destroying an object counts it down (`$628E`); the last one leaves a
   bubble - the same pick-up object - worth 50 credits, or 100 for a wave of big

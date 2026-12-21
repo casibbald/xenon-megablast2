@@ -34,11 +34,21 @@
 #define X2_WEAPON_MAX      2     /* $32 of the standard gun and the rear shot */
 #define X2_NO_WEAPON       0xffu
 #define X2_MAX_LAUNCHERS   4     /* $2BBC: four places beside the ship */
+/* The ship's weapons ($C66): seven places, each with at most one.  The numbers of the
+ * weapons are the shop's (X2_ITEM_*). */
+#define X2_SLOTS           7
+#define X2_SLOT_NOSE       0     /* $C66: forward shot, double shot (flamer) */
+#define X2_SLOT_SIDE       1     /* $C6C..: four places for cannon, missile launcher (laser) */
+#define X2_SLOT_REAR       5     /* $C84: rear shot (mines, electro ball, drone) */
+#define X2_SLOT_EXTRA      6     /* $C8A: side shot (bomb, homing missile) */
+#define X2_ROCKET_STEPS    8     /* $348C: a missile launcher's pod at rest, a tick's wait, then six frames */
+#define X2_REAR_STEPS      5     /* $302A: the rear gun at rest, then four frames */
 #define X2_LAUNCH_STEPS    5     /* $2FE2: at rest, then four frames; the missile leaves on the second */
 #define X2_MISSILE_SPEED   10    /* $4E5C */
 #define X2_MISSILE_DAMAGE  2     /* $7AEE */
 #define X2_SHOT_POINT      0     /* a shot hits with its position ($3950) */
 #define X2_SHOT_MISSILE    1     /* a missile hits with its frame's box ($38C4) */
+#define X2_SHOT_ROCKET     2     /* a missile launcher's: a shot with two pictures in turn ($3108) */
 #define X2_TRACKED_WAVES   8
 #define X2_SNAKES          5     /* $5004C: worms in the arena at once */
 #define X2_SNAKE_CELLS     16
@@ -51,14 +61,18 @@
 #define X2_SHOP_MID        1     /* the shop half-way through a level */
 #define X2_SHOP_END        2     /* and the one after it; after level 5 the shopkeeper says goodbye instead */
 /* What the shop sells, by the original's numbers ($10EAC).  The port's game has these: */
+#define X2_ITEM_FORWARD    1     /* the gun the ship starts with, and gets back when it has no other */
 #define X2_ITEM_ADVICE     2
 #define X2_ITEM_SPEEDUP    3
 #define X2_ITEM_HEALTH_1   4
 #define X2_ITEM_AUTOFIRE   5
 #define X2_ITEM_HEALTH_2   7
 #define X2_ITEM_REAR_SHOT  8
+#define X2_ITEM_SIDE_SHOT  10
 #define X2_ITEM_POWERUP    12
+#define X2_ITEM_DOUBLE     14
 #define X2_ITEM_CANNON     15
+#define X2_ITEM_MISSILES   17    /* the missile launcher */
 #define X2_ITEM_EXTRA_LIFE 22
 #define X2_ITEM_PROTECTION 24
 
@@ -226,12 +240,11 @@ struct x2_game_state
 	struct x2_anim ship_anim; /* its explosion */
 	int16_t  checkpoint_x;    /* $CE2, $CE6: where play resumes after losing a life */
 	uint16_t checkpoint_scroll;
-	uint8_t  gun_level;       /* $42 of the standard gun: 0..2 */
-	uint8_t  rear_level;      /* rear shot: 0..2, X2_NO_WEAPON = not fitted */
-	uint8_t  saved_gun, saved_rear;   /* $CAA: as they were at the restart point */
-	uint8_t  launchers;       /* side launchers fitted, 0..4 ($C6C) */
-	uint8_t  saved_launchers;
-	uint8_t  launch_step[X2_MAX_LAUNCHERS];   /* 0 at rest, 1..4 while launching */
+	uint8_t  weapon[X2_SLOTS];        /* what is fitted in each place: an X2_ITEM_*, 0 = nothing */
+	uint8_t  power[X2_SLOTS];         /* $42: its power level, 0 up to what the weapon allows */
+	uint8_t  saved_weapon[X2_SLOTS], saved_power[X2_SLOTS];   /* $CAA: as they were at the restart point */
+	uint8_t  launch_step[X2_MAX_LAUNCHERS];   /* a pod at the side: 0 at rest, then its launch frames */
+	uint8_t  rear_step;       /* the rear gun's frames after a shot */
 	uint8_t  flame;           /* frame of the launchers' flames: one tick each ($30DE) */
 	uint32_t cash, saved_cash;        /* $C9A, $CA6: credits for the shop */
 	uint8_t  midway_done;     /* $DA2 */
@@ -273,8 +286,8 @@ void    game_tick(uint8_t pad);
 void    game_resume_at(int16_t x, uint16_t scroll);  /* as after losing a life */
 void    game_continue(void);                         /* after the last life: three more, score 0, on from the restart point */
 /* for the shop (shop.c) */
-uint8_t game_shop_carried(uint8_t n, uint8_t *item, uint8_t *level);   /* the n-th thing on the ship that can be sold; 0 = no more */
-void    game_shop_sell(uint8_t item);
+uint8_t game_shop_carried(uint8_t slot, uint8_t *level);   /* what is in a place and can be sold: an X2_ITEM_*, 0 = nothing */
+void    game_shop_sell(uint8_t slot);
 uint8_t game_shop_room(uint8_t item);                /* $11024: 1 if the ship can take it */
 void    game_shop_buy(uint8_t item);                 /* $10E2E */
 void    game_shop_done(void);                        /* $3DA2: what the ship has now is what it restarts with */
@@ -288,7 +301,8 @@ int16_t  game_enemy_y(uint8_t slot);
 int16_t  game_bullet_x(uint8_t slot);
 int16_t  game_bullet_y(uint8_t slot);
 uint8_t  game_snake_part(uint8_t n, uint8_t k, uint16_t *frame, int16_t *x, int16_t *y);
-uint8_t  game_launcher(uint8_t n, uint16_t *pod, uint16_t *flame, int16_t *x, int16_t *y);
+#define X2_FITTINGS 10    /* four pods, their four flames, the double shot's nose, the rear gun */
+uint8_t  game_fitting(uint8_t n, uint16_t *frame, int16_t *x, int16_t *y);     /* what shows of the weapons on the ship */
 uint8_t  game_block(int16_t *x, int16_t *y);
 uint8_t  game_boss_sprite(uint8_t n, uint16_t *frame, int16_t *x, int16_t *y);
 void     game_ship_box(int16_t *box);                     /* x1, y1, x2, y2 on screen */
