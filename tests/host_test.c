@@ -319,12 +319,22 @@ static int shot_touches(int j, const int *box)
 }
 
 
+static long pieces_seen;
+
 static const char *check_objects(void)
 {
 	const struct x2_level_data *lv = levels[level_no - 1];
 	int ship[4], box[4], i, j, n = 0;
 
 	frame_box(x2_ship_frames[x2_game.bank + X2_BANK_MAX], x2_game.ship_x, x2_game.ship_y, ship);
+	for (i = 0; i < X2_MAX_BLASTS; i++)            /* a piece of a shot worm: on its way, and on the screen */
+		if (x2_game.blasts[i].active == 2)
+		{
+			pieces_seen++;
+			if (!(x2_game.blasts[i].dx | x2_game.blasts[i].dy) || (unsigned)x2_game.blasts[i].x >= 320
+			    || (unsigned)x2_game.blasts[i].y >= 192)
+				return "a piece of a worm that does not move, or is off the screen";
+		}
 	for (i = 0; i < X2_MAX_ENEMIES; i++)
 	{
 		const struct x2_enemy *e = &x2_game.enemies[i];
@@ -590,6 +600,12 @@ static void tour(void)
 	       x2_game.scroll_y, moved, x2_game.waves_started, levels[level_no - 1]->n_waves, x2_game.crushed);
 	printf("            objects %u (shot or rammed %u, flew off %u); most at once: %d enemies, %d bullets, %d explosions; bullets not fired for want of a sprite: %u\n",
 	       x2_game.spawned, x2_game.killed, x2_game.escaped, max_enemies, max_bullets, max_blasts, x2_game.bullets_lost);
+	printf("            pieces of shot worms seen in flight: %ld tick(s)\n", pieces_seen);
+	if (level_no == 1 && !pieces_seen)
+	{
+		printf("FAIL: level 1's worms were shot and no piece of one was seen flying off\n");
+		exit(1);
+	}
 	printf("            worm parts checked %ld, missiles %ld; collected %u things; launchers %u; at the end: cash %lu, gun level %u, rear shot %s, speed-ups %u, score %lu\n",
 	       parts_seen, missiles_seen, x2_game.collected, (x2_game.weapon[1] != 0) + (x2_game.weapon[2] != 0) + (x2_game.weapon[3] != 0)
 	       + (x2_game.weapon[4] != 0), (unsigned long)x2_game.cash, x2_game.power[X2_SLOT_NOSE],

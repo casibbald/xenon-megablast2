@@ -26,7 +26,7 @@
 #define X2_SHOT_SPEED      9     /* pixels per tick, straight up ($43E0) */
 #define X2_MAX_ENEMIES     24
 #define X2_MAX_BULLETS     16
-#define X2_MAX_BLASTS      7
+#define X2_MAX_BLASTS      20    /* $E84: the end creature goes in twenty explosions at once */
 #define X2_SHIP_ENERGY     39    /* $CC6 at the start of a life */
 #define X2_TOUCH_DAMAGE    8     /* touching an enemy; twice that for a big one ($67CE) */
 #define X2_BULLET_DAMAGE   4     /* $41DA */
@@ -232,9 +232,10 @@ struct x2_bullet
 
 struct x2_blast
 {
-	uint8_t active;
+	uint8_t active;              /* 1: an explosion; 2: a piece of a worm flying off, its picture as it was */
 	int16_t x, y;
 	struct x2_anim anim;
+	int8_t  dx, dy;              /* a piece: how far it goes a tick */
 };
 
 /* A drone's shot or a laser's bolt: not a sprite but a block of one colour drawn behind

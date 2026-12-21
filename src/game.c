@@ -1566,9 +1566,18 @@ static void update_blasts(void)
 {
 	uint8_t i;
 
-	for (i = 0; i < X2_MAX_BLASTS; i++)
-		if (x2_game.blasts[i].active && !anim_tick(&x2_game.blasts[i].anim))
-			x2_game.blasts[i].active = 0;
+	struct x2_blast *b = x2_game.blasts;
+
+	for (i = 0; i < X2_MAX_BLASTS; i++, b++)
+		if (b->active == 2)
+		{
+			b->x += b->dx;
+			b->y += b->dy;
+			if ((uint16_t)b->x >= 320 || (uint16_t)b->y >= 192)
+				b->active = 0;
+		}
+		else if (b->active && !anim_tick(&b->anim))
+			b->active = 0;
 }
 
 /* $6240 (one part), $6160 (several parts), $3EEC (capsule): the object's hit routine.
@@ -1758,16 +1767,34 @@ uint8_t game_snake_part(uint8_t n, uint8_t k, uint16_t *frame, int16_t *x, int16
 	return 1;
 }
 
-/* A part destroyed ($4FE2E): score and a small explosion.  (The original sends the part
- * flying off as debris instead.) */
+static int8_t quarter(int8_t v)                    /* as the 68000's asr #2 */
+{
+	return v < 0 ? -(int8_t)((uint8_t)(3 - v) >> 2) : v >> 2;
+}
+
+/* A part destroyed ($4FE2E): score, and the part flies off the way it was heading, a
+ * quarter of the sine table's value a tick, until it has left the screen ($5025A).  It
+ * has a place among the explosions; if none is free it is simply gone. */
 static void kill_snake_part(struct x2_snake *s, uint8_t k)
 {
 	const struct x2_snake_def *d = level_data->snake;
+	struct x2_blast *b = x2_game.blasts;
+	uint8_t i, dir = (uint8_t)((uint8_t)(s->angle[k] + 16) >> 5);
 
 	s->alive &= ~(1u << k);
 	x2_game.score += k == 0 ? d->score_head : d->score_body;
 	x2_game.killed++;
-	spawn_blast(s->x[k], s->y[k], 0);
+	for (i = 0; i < X2_MAX_BLASTS; i++, b++)
+		if (!b->active)
+		{
+			b->active = 2;
+			b->x = s->x[k];
+			b->y = s->y[k];
+			b->dy = quarter(x2_sine[s->angle[k]]);
+			b->dx = quarter(x2_sine[(uint16_t)s->angle[k] + 64]);
+			b->anim.frame = k == 0 ? d->head_frames[dir] : d->body_frames[dir];
+			return;
+		}
 }
 
 /* Box of part k on screen, from its frame. */

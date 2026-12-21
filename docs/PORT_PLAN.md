@@ -623,8 +623,10 @@ of neighbours one DMA copy).
    leads to the next. The intro program's sequence: both credits, the title picture,
    the two music logos. The shop, half-way through a level and after it, with what the
    game core can deliver; the goodbye after level 5. Held fire repeats, and autofire.
-2. Still to do for level 1: the worms' debris and the end creature's twenty explosions;
-   two players; the intro's sampled music.
+2. Still to do for level 1: two players; the intro's sampled music. (A shot worm part
+   now flies off the way it was heading, and the end creature goes in twenty
+   explosions at once - there is room for twenty in the table. The second is not
+   seen in the emulator yet; the host test plays through it.)
 3. Run it on the real F256K and fix what the hardware shows.
 4. Levels 2-5: their own creatures and end creatures (their maps, waves and paths load
    and play now).
