@@ -17,7 +17,7 @@
 #define X2_TEST_SHOP
 #include "../src/shop.c"
 
-#define MEM_SIZE   0x40000L
+#define MEM_SIZE   0x80000L
 #define PIC_BYTES  (320L * 200)
 #define MAIN_BASE  0x400L
 #define FONT       0x1F412L
@@ -462,7 +462,7 @@ static void check(int n)
 	static const int carried[SH_SLOTS] = {15, 15, 8};    /* in the order of the ship's places */
 	/* level 1's shop half-way sells nothing dearer than 600, whatever the cash ($7D36) */
 	static const int goods[SH_SLOTS] = {2, 3, 4, 5, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26};
-	static const int page2[SH_SLOTS] = {26, 22, 26, 24, 26, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 27};
+	static const int page2[SH_SLOTS] = {21, 22, 23, 24, 26, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 27};
 	int i;
 
 	if (which == 1)                          /* level 1, half-way: selling */

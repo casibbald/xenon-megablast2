@@ -67,7 +67,7 @@ I/O and $E000-$FFFF the kernel. The port uses them like this:
 
 | Slot | Addresses | Holds |
 | --- | --- | --- |
-| 0-4 | $0280-$9FFF | The program: code, the small tables, variables, a 512-byte stack (40 KB; about 6.5 KB free with the whole of level 1 and the calls into the front end in) |
+| 0-4 | $0280-$9FFF | The program: code, the small tables, variables, a 512-byte stack (40 KB; about 2.2 KB free with the whole of level 1, the calls into the front end and the weapons in) |
 | 5 | $A000-$BFFF | A window on the big read-only tables, one 8 KB block at a time - or on the front end, which is code and tables in RAM block 5 (7.0 KB of 8.2) |
 | 7 | $E000-$FFFF | The kernel; f256lib maps other memory here, with interrupts off, for its far pokes |
 
@@ -140,7 +140,7 @@ not fit its place). Everything is below 512 KB, so the Jr and the K need nothing
 | `$10000` | tiles: two Vicky tile sets; before the first level, the intro (font `$10000`, logos `$11C00` and `$1C000`, code `$1A000`, picture `$24000`); while the shop is open, the shop (code `$1A000`, pieces either side) | 90 KB | 90 KB (level 4) |
 | `$26000` | the map on show; at `$29000` the end creature's small map | 14.5 KB | all |
 | `$2A000` | the level's sprites | 104 KB | 39 KB now; all of level 4's would be 117 KB, 13 KB too many, so that level must leave some out or share frames |
-| `$44000` | the sprites every level uses (two blocks taken from the level's sprites for the weapons' pictures) | 72 KB | 57 KB |
+| `$44000` | the sprites every level uses (two blocks taken from the level's sprites for the weapons' pictures) | 72 KB | 64 KB |
 | `$56000` | tables: main, paths, solid | 3 x 8 KB | 7.0, 8.0, 5.6 KB |
 | `$5C000` | the map as it was loaded | 16 KB | 12 KB |
 | `$60000` | the front end's picture | 77 KB | all |
@@ -401,20 +401,34 @@ picture the front end uses.
   into a cell of its own each frame), the edges of his doors (12 halves; for the one
   step at which they are half under the bars, cells with those rows left out).
 * **What it sells**: the game core has speed-up, the two healths, autofire, rear shot,
-  side shot, double shot, power-up, cannon (the side launcher) and missile launcher,
-  and the shop adds advice, extra life and protection. The other eleven (Nashwan
-  power, the two mines, electro ball, dive, laser, drone, flamer, bomb, homing
-  missile, shades) are weapons and extras the game does not have yet: they show the
+  side shot, double shot, power-up, cannon (the side launcher), missile launcher, the
+  two mine layers, bomb and homing missiles, and the shop adds advice, extra life and
+  protection. The other seven (Nashwan power, electro ball, dive, laser, drone,
+  flamer, shades) are weapons and extras the game does not have yet: they show the
   original's out-of-stock sign and he says "THAT ITEM IS OUT OF STOCK !". Their
-  pictures are not in the file yet either.
+  pictures are not in the file yet either. The shop's pieces now also use the front
+  end's strip (`$7B700`), which is idle while the shop is open.
 * **What it buys**: whatever is fitted in the ship's seven places except the forward
   shot, in the order of the places (nose, the four sides, rear, the seventh).
 * **The ship's weapons** (`game.c`): `weapon[7]` and `power[7]` mirror the original's
-  slots. The pictures on the ship (`game_fitting`: pods, cannon flames, the double
-  shot's nose, the rear gun) use spare enemy sprites. Every shot and missile is one
-  of the 16 shot sprites; with a double shot, a side or rear shot and two missile
-  launchers a volley is 7 or 8 of them, so with held fire some of a volley's shots
-  are not fired when the 16 are all in flight. The original has no such limit.
+  slots. Shots, missiles, the bomb, homing missiles and mines share a pool of 24
+  (`X2_MAX_SHOTS`); the original has no fixed number, so with everything fitted and
+  fire held a volley can still come up short. The pictures on the ship
+  (`game_fitting`) are the pods, cannon flames, the double shot's nose, the rear gun
+  and the mine layer.
+* **Sprites** (`main.c`): the 64 hardware sprites are no longer split into fixed
+  groups. Each frame they are handed out in drawing order - ship, shots, creatures,
+  the end creature's parts, the weapons' pictures, worms, bullets, explosions - with
+  as many held back as the creatures and bullets need, so those are never left out.
+* **Where the port departs from the original, knowingly**: after a lost life the fire
+  period is set from the refitted weapons in the order of the places (the original
+  refits from a list whose order is not decoded); a homing missile picks among the
+  creatures in the port's enemy pool, which the arena worms and the end creature are
+  not part of, so against those it finds nothing and bursts; the area hit takes
+  creatures in pool order, not in the order of the original's list.
+* **Room left**: the main region has about 2.2 KB free after these weapons. The seven
+  that remain will not fit there; they need a code block of their own, switched in
+  like the shop's.
 * A frame is one of the game's ticks (four display frames; the original's three at 50
   Hz). Measured in Foenijs: 14.95 frames a second while he talks.
 * With held fire now repeating as in the original, the game's own behaviour changed

@@ -51,7 +51,7 @@ INTRO_LOGO_SIZES = ((64, 133), (80, 103), (80, 81), (96, 75))
 SHOP_CODE_ADDR = 0x1A000
 SHOP_LINK_ADDR = 0x2A000                    # what oscar64 links it for: the intro has $1A000; it reads the same through the slot
 FRONT_TOP = 20                              # the picture's 200 lines are in the middle of the display's 240
-SHOP_DATA = ((0x10000, 0x1A000), (0x1C000, 0x26000))
+SHOP_DATA = ((0x10000, 0x1A000), (0x1C000, 0x26000), (FRONT_STRIP_ADDR, FRONT_TEMP_ADDR))   # the last: the front end's strip, idle meanwhile
 SHOP_NOISE_ROWS = 60                        # rows of interference to take 28 from
 SHOP_WINDOW = 96 * 96
 
@@ -61,8 +61,8 @@ SLOT_ADDR = TABLES_SLOT * BLOCK             # $A000: where a table block is read
 # The main block: what the level's tables are compiled to (src/f256k_level.c).  The
 # program finds the first two at these places; everything else through the first.
 MAIN_HEAD, MAIN_HEAD_SIZE = SLOT_ADDR, 0x80             # struct x2_level_data
-MAIN_FRAMES, MAIN_FRAMES_SIZE = SLOT_ADDR + 0x80, 0xB80  # x2_main_frames: room for 196
-MAIN_REST = SLOT_ADDR + 0xC00                           # the level's own tables
+MAIN_FRAMES, MAIN_FRAMES_SIZE = SLOT_ADDR + 0x80, 0xC80  # x2_main_frames: room for 213
+MAIN_REST = SLOT_ADDR + 0xD00                           # the level's own tables
 # The paths block is compiled at an address of its own that reads the same through the
 # slot (oscar64 keeps the low 16 bits of an address for pointers).
 PATHS_LINK = 0x10000 + SLOT_ADDR

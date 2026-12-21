@@ -721,7 +721,7 @@ static void end_creature(void)
 void game_test_hurt(uint8_t damage);
 
 /* One press of fire with nothing else about: which shots appear, where and which way. */
-static int volley(int want, int dx, int dy, int ox, int oy)
+static int volley(int want, int dx, int dy, int ox, int oy, uint16_t frame)
 {
 	int i, n = 0, seen = 0;
 
@@ -737,7 +737,7 @@ static int volley(int want, int dx, int dy, int ox, int oy)
 		{
 			n++;                                   /* a shot has moved once by the end of its first tick */
 			if (x2_game.shots[i].dx == dx && x2_game.shots[i].dy == dy && x2_game.shots[i].x == x2_game.ship_x + ox + dx
-			    && x2_game.shots[i].y == x2_game.ship_y + oy + dy)
+			    && x2_game.shots[i].y == x2_game.ship_y + oy + dy && x2_game.shots[i].frame == frame)
 				seen = 1;
 		}
 	return n == want && seen;
@@ -755,22 +755,22 @@ static int weapons(void)
 	for (t = 0; t < 12; t++)                       /* and below it */
 		game_tick(X2_PAD_UP);
 
-	if (x2_game.weapon[X2_SLOT_NOSE] != X2_ITEM_FORWARD || !volley(1, 0, -9, 0, -6))
+	if (x2_game.weapon[X2_SLOT_NOSE] != X2_ITEM_FORWARD || !volley(1, 0, -9, 0, -6, x2_gun_frames[0]))
 		bad |= 0x100;                              /* the ship starts with one shot from its nose */
 	if (!game_shop_room(X2_ITEM_DOUBLE))
 		bad |= 0x200;
 	game_shop_buy(X2_ITEM_DOUBLE);
-	if (!volley(2, 0, -9, -5, -12) || !volley(2, 0, -9, 6, -12) || game_shop_carried(X2_SLOT_NOSE, &level) != X2_ITEM_DOUBLE)
+	if (!volley(2, 0, -9, -5, -12, x2_gun_frames[0]) || !volley(2, 0, -9, 6, -12, x2_gun_frames[0]) || game_shop_carried(X2_SLOT_NOSE, &level) != X2_ITEM_DOUBLE)
 		bad |= 0x200;
 	game_shop_buy(X2_ITEM_DOUBLE);
 	game_shop_buy(X2_ITEM_DOUBLE);
 	if (x2_game.power[X2_SLOT_NOSE] != 2 || game_shop_room(X2_ITEM_DOUBLE))
 		bad |= 0x400;                              /* two more make it the top level; then there is no room for another */
 	game_shop_buy(X2_ITEM_REAR_SHOT);
-	if (!volley(3, 0, 9, 0, 18) || game_shop_room(X2_ITEM_SIDE_SHOT) != 1)
+	if (!volley(3, 0, 9, 0, 18, x2_rear_frames[0]) || game_shop_room(X2_ITEM_SIDE_SHOT) != 1)
 		bad |= 0x800;
 	game_shop_buy(X2_ITEM_SIDE_SHOT);              /* pushes the rear shot out */
-	if (x2_game.weapon[X2_SLOT_REAR] || !volley(4, -9, 0, -2, -3) || !volley(4, 9, 0, 2, -3))
+	if (x2_game.weapon[X2_SLOT_REAR] || !volley(4, -9, 0, -2, -3, x2_left_frames[0]) || !volley(4, 9, 0, 2, -3, x2_right_frames[0]))
 		bad |= 0x1000;
 	game_shop_buy(X2_ITEM_REAR_SHOT);              /* and the other way round */
 	if (x2_game.weapon[X2_SLOT_EXTRA] || x2_game.weapon[X2_SLOT_REAR] != X2_ITEM_REAR_SHOT)
@@ -799,6 +799,237 @@ static int weapons(void)
 	}
 	if (rockets != 4)
 		bad |= 0x10000;
+	return bad;
+}
+
+/* ---- the weapons that are objects: bomb, homing missiles, mine layer ---- */
+#define DUMMY 0xEE
+
+static struct x2_enemy *dummy(int slot, int x, int y, int energy)   /* a creature that stays where it is put */
+{
+	struct x2_enemy *e = &x2_game.enemies[slot];
+
+	memset(e, 0, sizeof *e);
+	e->active = 1;
+	e->flags = X2_DEF_FOLLOW;
+	e->head = (uint8_t)slot;
+	e->pickup = DUMMY;
+	e->x = (int32_t)x * 65536;
+	e->y = (int32_t)y * 65536;
+	e->anim.frame = x2_ship_frames[6];
+	e->energy = (int16_t)energy;
+	return e;
+}
+
+static void quiet(uint8_t pad)                 /* a tick with nothing about but the dummies */
+{
+	int i;
+
+	for (i = 0; i < X2_MAX_ENEMIES; i++)
+		if (x2_game.enemies[i].pickup != DUMMY || (x2_game.enemies[i].flags & X2_DEF_PICKUP))
+			x2_game.enemies[i].active = 0;
+	for (i = 0; i < X2_MAX_BULLETS; i++)
+		x2_game.bullets[i].active = 0;
+	for (i = 0; i < X2_SNAKES; i++)
+		x2_game.snakes[i].active = 0;
+	x2_game.energy = X2_SHIP_ENERGY;
+	game_tick(pad);
+}
+
+static int count_kind(int kind, struct x2_shot **last)
+{
+	int i, n = 0;
+
+	for (i = 0; i < X2_MAX_SHOTS; i++)
+		if (x2_game.shots[i].active && x2_game.shots[i].kind == kind)
+		{
+			n++;
+			if (last)
+				*last = &x2_game.shots[i];
+		}
+	return n;
+}
+
+static int blasts(void)
+{
+	int i, n = 0;
+
+	for (i = 0; i < X2_MAX_BLASTS; i++)
+		n += x2_game.blasts[i].active;
+	return n;
+}
+
+static void fresh(void)                        /* the ship alone, high enough for things to pass below it */
+{
+	int i, t;
+
+	game_resume_at(X2_SHIP_START_X, X2_SCROLL_START);
+	x2_game.resumed = 0;
+	for (i = 0; i < X2_SLOTS; i++)
+		x2_game.weapon[i] = x2_game.power[i] = 0;
+	x2_game.weapon[X2_SLOT_NOSE] = X2_ITEM_FORWARD;
+	x2_game.fire_period = X2_FIRE_PERIOD;
+	x2_game.autofire = 1;
+	for (t = 0; t < 12; t++)
+		quiet(X2_PAD_UP);
+	for (t = 0; t < 12; t++)
+		quiet(0);
+	for (i = 0; i < X2_MAX_BLASTS; i++)
+		x2_game.blasts[i].active = 0;
+}
+
+static int object_weapons(void)
+{
+	struct x2_shot *s = NULL;
+	struct x2_enemy *near, *far;
+	int bad = 0, t, x, y, n, most, turns, last_dir[X2_MAX_SHOTS], i, lowest;
+	uint16_t before;
+
+	/* the bomb ($5E5A, $4B12) */
+	fresh();
+	if (!game_shop_room(X2_ITEM_BOMB))
+		bad |= 1;
+	game_shop_buy(X2_ITEM_BOMB);
+	if (x2_game.weapon[X2_SLOT_EXTRA] != X2_ITEM_BOMB || x2_game.fire_period != 12 || game_shop_room(X2_ITEM_BOMB)
+	    || game_shop_room(X2_ITEM_SIDE_SHOT))
+		bad |= 1;
+	quiet(0);
+	x = x2_game.ship_x;
+	y = x2_game.ship_y - 12;
+	n = y / 16 + 4;                                /* ticks it rises */
+	near = dummy(0, x + 30, y - 6 * n, 20);
+	far = dummy(1, x - 30, y - 6 * n, 20);
+	dummy(2, x + 90, y - 6 * n, 20);               /* out of its reach */
+	before = x2_game.volleys;
+	for (t = 0; t < 23 + n + 3; t++)
+	{
+		quiet(X2_PAD_FIRE);
+		if ((x2_game.volleys != before) != (t == 0 || t % 12 == 11))
+			bad |= 2;                              /* with a bomb, held fire repeats every twelfth tick */
+		before = x2_game.volleys;
+		most = count_kind(X2_SHOT_BOMB, &s);
+		if (most != (t < n + 3 || t >= 23))        /* one at a time; the next with the first volley 16 ticks after it */
+			bad |= 4;
+		if (t < n && (s->x != x || s->y != y - 6 * (t + 1)))
+			bad |= 8;
+		if (t >= n && t < n + 3 && (s->y != y - 6 * n || near->energy != 20))
+			bad |= 8;
+		if (t == n + 3 && (blasts() != 4 || near->energy != 12 || far->energy != 20 || x2_game.enemies[2].energy != 20))
+			bad |= 0x10;                           /* four blasts, and 8 off the first creature in reach only */
+	}
+
+	/* homing missiles ($5F0C, $4210) */
+	fresh();
+	game_shop_buy(X2_ITEM_HOMING);
+	if (x2_game.weapon[X2_SLOT_REAR] != X2_ITEM_HOMING || x2_game.fire_period != 30 || !game_shop_room(X2_ITEM_HOMING))
+		bad |= 0x20;                               /* at the rear; the seventh place is still free */
+	game_shop_buy(X2_ITEM_BOMB);
+	if (game_shop_room(X2_ITEM_HOMING) || x2_game.fire_period != 12)
+		bad |= 0x20;
+	game_shop_sell(X2_SLOT_EXTRA);
+	x = x2_game.ship_x;
+	y = x2_game.ship_y;
+	for (t = 0; t < 16; t++)                       /* nothing to go after: out, a wait, and they burst */
+	{
+		quiet(t == 0 ? X2_PAD_FIRE : 0);
+		n = count_kind(X2_SHOT_HOMING, NULL);
+		if (n != (t < 13 ? 4 : 0))
+			bad |= 0x40;
+		if (t == 4 || t == 12)
+			for (i = 0; i < X2_MAX_SHOTS; i++)
+				if (x2_game.shots[i].active && x2_game.shots[i].kind == X2_SHOT_HOMING
+				    && (abs(x2_game.shots[i].x - x) != 20 || abs(x2_game.shots[i].y - y) != 20))
+					bad |= 0x80;                   /* five steps of (4, 4) each way, then still */
+		if (t == 13 && blasts() != 4)
+			bad |= 0x40;
+	}
+	fresh();
+	game_shop_buy(X2_ITEM_HOMING);
+	near = dummy(0, 40, 30, 3);                    /* up and to the left: all four turn towards it */
+	turns = 0;
+	lowest = 0;
+	for (i = 0; i < X2_MAX_SHOTS; i++)
+		last_dir[i] = -1;
+	for (t = 0; t < 120 && near->active; t++)
+	{
+		quiet(X2_PAD_FIRE);
+		if (count_kind(X2_SHOT_HOMING, NULL) > 4)
+			bad |= 0x100;                          /* no second four while the first are about */
+		for (i = 0; i < X2_MAX_SHOTS; i++)
+			if (x2_game.shots[i].active && x2_game.shots[i].kind == X2_SHOT_HOMING)
+			{
+				n = x2_game.shots[i].dir;
+				if (last_dir[i] >= 0 && n != last_dir[i])
+				{
+					turns++;
+					if (((n - last_dir[i]) & 7) != 1 && ((n - last_dir[i]) & 7) != 7)
+						bad |= 0x200;              /* an eighth of a turn at a time */
+				}
+				last_dir[i] = n;
+				if (x2_game.shots[i].y > lowest)
+					lowest = x2_game.shots[i].y;
+			}
+			else
+				last_dir[i] = -1;
+	}
+	if (near->active || !turns || t < 20)
+		bad |= 0x400;                              /* three hits of 1 destroy it, and not before they have flown there */
+
+	/* the mine layer ($58E2, $4BAC) */
+	fresh();
+	game_shop_buy(X2_ITEM_REAR_SHOT);
+	if (game_shop_room(X2_ITEM_MINES))
+		bad |= 0x800;                              /* the shop does not put it where something else is */
+	game_shop_sell(X2_SLOT_REAR);
+	game_shop_buy(X2_ITEM_MINES);
+	if (x2_game.weapon[X2_SLOT_REAR] != X2_ITEM_MINES || x2_game.power[X2_SLOT_REAR] || !game_shop_room(X2_ITEM_MINES)
+	    || game_shop_room(X2_ITEM_SUPER_MINES))
+		bad |= 0x800;
+	game_shop_buy(X2_ITEM_MINES);                  /* a second one makes its mines the bigger kind */
+	if (x2_game.power[X2_SLOT_REAR] != 1 || game_shop_room(X2_ITEM_MINES))
+		bad |= 0x800;
+	quiet(0);
+	if (x2_game.mine_x != x2_game.ship_x || x2_game.mine_y != x2_game.ship_y + 25 || x2_game.mine_state)
+		bad |= 0x1000;
+	y = x2_game.mine_y;
+	n = (y - 16 + 11) / 12;                        /* ticks to the top, 12 lines each */
+	for (t = 0; t <= n; t++)
+	{
+		quiet(X2_PAD_FIRE);
+		if (x2_game.mine_y != y - 12 * t || count_kind(X2_SHOT_MINE, NULL))
+			bad |= 0x2000;
+	}
+	quiet(X2_PAD_FIRE);                            /* there: from now on the stick moves it */
+	x = x2_game.mine_x;
+	y = x2_game.mine_y;
+	if (x2_game.mine_state != 2 || y > 16)
+		bad |= 0x2000;
+	for (t = 1; t <= 9; t++)                       /* right, 8 a tick: a mine at once, then one every 32 */
+	{
+		quiet(X2_PAD_FIRE | X2_PAD_RIGHT);
+		if (x2_game.mine_x != x + 8 * t || count_kind(X2_SHOT_MINE, &s) != (t + 3) / 4 || x2_game.mines != (t + 3) / 4)
+			bad |= 0x4000;
+	}
+	near = dummy(0, x + 40, y + 20, 60);           /* by the second mine */
+	far = dummy(1, x + 72 + 60, y + 4, 60);        /* out of reach of all three */
+	for (t = 1; t <= 13; t++)                      /* fire let go: they go off four ticks apart */
+	{
+		quiet(0);
+		if (count_kind(X2_SHOT_MINE, NULL) != 3 - t / 4 || x2_game.mines != 3 - t / 4)
+			bad |= 0x8000;
+		for (i = 0, n = 60; i < t / 4; i++)        /* 6 from each big mine that has gone off within 24 of it */
+			if (x + 8 + 32 * i + 23 >= near->x1 && x + 8 + 32 * i - 24 <= near->x2 && y + 23 >= near->y1 && y - 24 <= near->y2)
+				n -= 6;
+		if (near->energy != n || far->energy != 60 || (t == 13 && n == 60))
+			bad |= 0x10000;
+		if (x2_game.mine_state != 3 || x2_game.mine_x != (x + 80 - 8 * t > x2_game.ship_x ? x + 80 - 8 * t : x2_game.ship_x))
+			bad |= 0x20000;                        /* and the layer comes back, 8 a tick, from the tick after */
+	}
+	for (t = 0; t < 40; t++)
+		quiet(0);
+	if (x2_game.mine_state || x2_game.mine_x != x2_game.ship_x || x2_game.mine_y != x2_game.ship_y + 25)
+		bad |= 0x20000;
+	(void)lowest;
 	return bad;
 }
 
@@ -854,6 +1085,8 @@ static void fire_and_shop(void)
 			bad |= 64;
 	}
 	bad |= weapons();
+	if (!bad)
+		bad = object_weapons() << 8;
 	x2_game.energy = 0;
 	game_tick(0);
 	for (t = 0; t < 400 && !x2_game.resumed; t++)

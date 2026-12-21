@@ -162,10 +162,14 @@ static void place_ship(int16_t x, uint16_t scroll)
 	x2_game.ship_y = X2_SHIP_START_Y;
 	x2_game.bank = 0;
 	x2_game.fire_held = 0;
-	x2_game.fire_count = X2_FIRE_PERIOD;
+	x2_game.fire_count = (int8_t)x2_game.fire_period;
 	for (i = 0; i < X2_MAX_LAUNCHERS; i++)
 		x2_game.launch_step[i] = 0;
 	x2_game.rear_step = 0;
+	x2_game.bomb_wait = x2_game.homing_wait = -1;
+	x2_game.mine_state = x2_game.mines = 0;
+	x2_game.mine_x = x;
+	x2_game.mine_y = X2_SHIP_START_Y + 25;
 	for (i = 0; i < X2_HISTORY; i++)
 	{
 		x2_game.history[i].scroll = x2_game.scroll_y;
@@ -189,13 +193,27 @@ static void save_weapons(void)
 
 static uint8_t weapon_top(uint8_t item)            /* $32: the highest power level it has */
 {
+	if (item == X2_ITEM_MINES || item == X2_ITEM_SUPER_MINES)
+		return 1;
 	return item == X2_ITEM_FORWARD || item == X2_ITEM_DOUBLE || item == X2_ITEM_REAR_SHOT || item == X2_ITEM_SIDE_SHOT ? X2_WEAPON_MAX : 0;
+}
+
+/* $C62: fitting one of these weapons sets how often held fire repeats. */
+static void set_period(uint8_t item)
+{
+	if (item == X2_ITEM_BOMB)
+		x2_game.fire_period = 12;
+	else if (item == X2_ITEM_HOMING)
+		x2_game.fire_period = 30;
+	else if (item == X2_ITEM_FORWARD || item == X2_ITEM_DOUBLE || item == X2_ITEM_SIDE_SHOT)
+		x2_game.fire_period = X2_FIRE_PERIOD;
 }
 
 static void fit(uint8_t slot, uint8_t item)
 {
 	x2_game.weapon[slot] = item;
 	x2_game.power[slot] = 0;
+	set_period(item);
 	if (slot >= X2_SLOT_SIDE && slot < X2_SLOT_REAR)
 		x2_game.launch_step[slot - X2_SLOT_SIDE] = 0;
 }
@@ -212,10 +230,32 @@ static void raise(uint8_t slot)                    /* $53CA, $5836, $554A */
  * takes the first free place of the four. */
 static void take_weapon(uint8_t item)
 {
-	uint8_t i;
+	uint8_t i, rear = x2_game.weapon[X2_SLOT_REAR], extra = x2_game.weapon[X2_SLOT_EXTRA];
 
 	switch (item)
 	{
+	case X2_ITEM_BOMB:                             /* $555E: in the seventh place, instead of what is there */
+		if (extra != item)
+			fit(X2_SLOT_EXTRA, item);
+		break;
+	case X2_ITEM_HOMING:                           /* $55FC: at the rear if that is free, else in the seventh place */
+		if (rear != item && extra != item)
+			fit(rear ? X2_SLOT_EXTRA : X2_SLOT_REAR, item);
+		break;
+	case X2_ITEM_MINES:                            /* $58E2, $598E: at the rear, instead of what is there; with a */
+	case X2_ITEM_SUPER_MINES:                      /* mine layer there already, its mines go up a level */
+		if (rear == X2_ITEM_MINES || rear == X2_ITEM_SUPER_MINES)
+			raise(X2_SLOT_REAR);
+		else
+		{
+			fit(X2_SLOT_REAR, item);
+			x2_game.power[X2_SLOT_REAR] = item == X2_ITEM_SUPER_MINES;
+			x2_game.mine_state = 0;
+			x2_game.mine_last_x = -100;
+			x2_game.mine_x = x2_game.ship_x;
+			x2_game.mine_y = x2_game.ship_y + 25;
+		}
+		break;
 	case X2_ITEM_DOUBLE:
 		if (x2_game.weapon[X2_SLOT_NOSE] == item)
 			raise(X2_SLOT_NOSE);
@@ -294,6 +334,8 @@ void game_start_level(uint8_t level)
 	for (i = 0; i < X2_SLOTS; i++)
 		x2_game.weapon[i] = x2_game.power[i] = 0;
 	x2_game.weapon[X2_SLOT_NOSE] = X2_ITEM_FORWARD;    /* $7350 */
+	x2_game.fire_period = X2_FIRE_PERIOD;          /* $736A */
+	x2_game.mine_last_x = -100;
 	x2_game.cash = 0;
 	x2_game.autofire = 1;                          /* $7370 */
 	x2_game.protection = 0;                        /* $73B8 */
@@ -331,11 +373,14 @@ static void resume(void)
 {
 	uint8_t i;
 
+	x2_game.fire_period = X2_FIRE_PERIOD;
 	for (i = 0; i < X2_SLOTS; i++)                 /* $755E, $75D8: the saved weapons are fitted again */
 	{
 		x2_game.weapon[i] = x2_game.saved_weapon[i];
 		x2_game.power[i] = x2_game.saved_power[i];
+		set_period(x2_game.weapon[i]);             /* in the order of the places, not the original's list */
 	}
+	x2_game.mine_last_x = -100;
 	x2_game.cash = x2_game.saved_cash;
 	game_resume_at(x2_game.checkpoint_x, x2_game.checkpoint_scroll);
 	x2_game.resumed = 1;
@@ -991,6 +1036,15 @@ static void take(uint8_t what)
 	case X2_PICK_ROCKETS:
 		take_weapon(X2_ITEM_MISSILES);
 		break;
+	case X2_PICK_MINES:
+		take_weapon(X2_ITEM_MINES);
+		break;
+	case X2_PICK_HOMING:
+		take_weapon(X2_ITEM_HOMING);
+		break;
+	case X2_PICK_BOMB:
+		take_weapon(X2_ITEM_BOMB);
+		break;
 	case X2_PICK_POWER:                            /* $5126: the weakest weapon that is not at its top level */
 		what = 0x7f;
 		for (i = 0; i < X2_SLOTS; i++)
@@ -1073,7 +1127,14 @@ uint8_t game_shop_room(uint8_t item)
 	case X2_ITEM_REAR_SHOT:
 		slot = X2_SLOT_REAR;
 		break;
+	case X2_ITEM_MINES:
+	case X2_ITEM_SUPER_MINES:
+		slot = X2_SLOT_REAR;
+		break;
+	case X2_ITEM_HOMING:                           /* $110E4: one of its two places free */
+		return !x2_game.weapon[X2_SLOT_REAR] || !x2_game.weapon[X2_SLOT_EXTRA];
 	case X2_ITEM_SIDE_SHOT:
+	case X2_ITEM_BOMB:
 		break;
 	default:
 		return 1;
@@ -1099,7 +1160,8 @@ void game_shop_buy(uint8_t item)
 	else if (item == X2_ITEM_PROTECTION)           /* $517E */
 		x2_game.protection = 1;
 	else if (item == X2_ITEM_REAR_SHOT || item == X2_ITEM_SIDE_SHOT || item == X2_ITEM_DOUBLE || item == X2_ITEM_CANNON
-	         || item == X2_ITEM_MISSILES)
+	         || item == X2_ITEM_MISSILES || item == X2_ITEM_MINES || item == X2_ITEM_SUPER_MINES || item == X2_ITEM_BOMB
+	         || item == X2_ITEM_HOMING)
 		take_weapon(item);
 }
 
@@ -2081,12 +2143,15 @@ static void spawn_shot(int8_t dx, int8_t dy, int8_t off_x, int8_t off_y, uint16_
 		}
 }
 
+static struct x2_shot spare_shot;
+
 /* $2BD0: where the pods at the side sit, from the ship; the places fill in this order. */
 static const int8_t launcher_dx[X2_MAX_LAUNCHERS] = {-26, 26, -44, 44};
 static const int8_t launcher_dy[X2_MAX_LAUNCHERS] = {16, 16, 24, 24};
 
 /* What shows of the weapons: n = 0..3 the pods, 4..7 the flames under the cannons
- * ($44E8), 8 the double shot's guns on the nose ($5444), 9 the rear gun ($5ACA). */
+ * ($44E8), 8 the double shot's guns on the nose ($5444), 9 the rear gun ($5ACA), 10 the
+ * mine layer ($4BAC). */
 uint8_t game_fitting(uint8_t n, uint16_t *frame, int16_t *x, int16_t *y)
 {
 	uint8_t k = n & 3, item, step;
@@ -2105,6 +2170,14 @@ uint8_t game_fitting(uint8_t n, uint16_t *frame, int16_t *x, int16_t *y)
 		*frame = x2_rear_gun_frames[x2_game.rear_step];
 		return x2_game.weapon[X2_SLOT_REAR] == X2_ITEM_REAR_SHOT;
 	}
+	if (n == 10)                                   /* the mine layer, wherever it is */
+	{
+		item = x2_game.weapon[X2_SLOT_REAR];
+		*x = x2_game.mine_x;
+		*y = x2_game.mine_y;
+		*frame = x2_mine_frames[(item == X2_ITEM_SUPER_MINES ? 3 : 0) + (x2_game.mine_age >> 1)];
+		return item == X2_ITEM_MINES || item == X2_ITEM_SUPER_MINES;
+	}
 	item = x2_game.weapon[X2_SLOT_SIDE + k];
 	step = x2_game.launch_step[k];
 	*x += launcher_dx[k];
@@ -2121,7 +2194,7 @@ uint8_t game_fitting(uint8_t n, uint16_t *frame, int16_t *x, int16_t *y)
 	return item != 0;
 }
 
-static void spawn_from(uint8_t kind, int16_t x, int16_t y, uint16_t frame, uint8_t damage, int8_t dy)
+static struct x2_shot *spawn_from(uint8_t kind, int16_t x, int16_t y, uint16_t frame, uint8_t damage, int8_t dy)
 {
 	uint8_t j;
 
@@ -2137,8 +2210,11 @@ static void spawn_from(uint8_t kind, int16_t x, int16_t y, uint16_t frame, uint8
 			x2_game.shots[j].dy = dy;
 			x2_game.shots[j].x = x;
 			x2_game.shots[j].y = y;
-			return;
+			x2_game.shots[j].count = 0;
+			x2_game.shots[j].aim = 0;
+			return &x2_game.shots[j];
 		}
+	return &spare_shot;                        /* none free: the caller sets up one that is not in play */
 }
 
 /* The pods beside the ship.  A press of fire while one is at rest starts its launch
@@ -2176,6 +2252,116 @@ static void update_launchers(uint8_t pressed)
 	}
 }
 
+static uint8_t flying(uint8_t kind)
+{
+	uint8_t i;
+
+	for (i = 0; i < X2_MAX_SHOTS; i++)
+		if (x2_game.shots[i].active && x2_game.shots[i].kind == kind)
+			return 1;
+	return 0;
+}
+
+static int16_t towards(int16_t from, int16_t to)   /* $4DEE: 8 a tick at most */
+{
+	int16_t d = to - from;
+
+	return from + (d > 8 ? 8 : d < -8 ? -8 : d);
+}
+
+/* The weapons that are objects of their own.
+ *   Bomb ($5E5A): with fire, one at a time and 16 ticks apart, from 12 lines above the
+ *   ship; it rises for (its height / 16) + 4 ticks.
+ *   Homing missiles ($5F0C): with fire, four at once - up-left, down-left, down-right,
+ *   up-right - when none is in flight and 19 ticks after the last.
+ *   Mine layer ($4BAC): it sits 25 lines behind the ship.  Held fire sends it up 12 lines
+ *   a tick to the top of the screen; from there on the stick moves it, 8 a tick, and it
+ *   leaves a mine whenever it is 32 from the last one, ten at most.  With fire let go it
+ *   comes back, and the mines go off one after the other. */
+static void update_weapons(uint8_t pad, uint8_t fire)
+{
+	uint8_t rear = x2_game.weapon[X2_SLOT_REAR], extra = x2_game.weapon[X2_SLOT_EXTRA], held = (pad & X2_PAD_FIRE) != 0, i;
+	struct x2_shot *s;
+	int16_t dx, dy;
+
+	if (x2_game.bomb_wait >= 0)
+		x2_game.bomb_wait--;
+	if (x2_game.homing_wait >= 0)
+		x2_game.homing_wait--;
+	if (fire && extra == X2_ITEM_BOMB && x2_game.bomb_wait < 0 && !flying(X2_SHOT_BOMB))
+	{
+		x2_game.bomb_wait = 15;
+		s = spawn_from(X2_SHOT_BOMB, x2_game.ship_x, x2_game.ship_y - 12, x2_bomb_frames[0], 8, 0);
+		s->count = -(int8_t)(((uint16_t)s->y >> 4) + 4);
+	}
+	if (fire && (rear == X2_ITEM_HOMING || extra == X2_ITEM_HOMING) && x2_game.homing_wait < 0 && !flying(X2_SHOT_HOMING))
+	{
+		x2_game.homing_wait = 18;
+		for (i = 7; i < 8; i -= 2)
+		{
+			s = spawn_from(X2_SHOT_HOMING, x2_game.ship_x, x2_game.ship_y, x2_homing_frames[i * 3], 1, 0);
+			s->dir = i;
+			s->count = 13;
+		}
+	}
+	if (rear != X2_ITEM_MINES && rear != X2_ITEM_SUPER_MINES)
+		return;
+	if (++x2_game.mine_age == 6)
+		x2_game.mine_age = 0;
+	switch (x2_game.mine_state)
+	{
+	case 0:
+		x2_game.mine_x = x2_game.ship_x;
+		x2_game.mine_y = x2_game.ship_y + 25;
+		if (held)
+			x2_game.mine_state = 1;
+		break;
+	case 1:
+		if (!held)
+			x2_game.mine_state = 3;
+		else if (x2_game.mine_y > 16)
+			x2_game.mine_y -= 12;
+		else
+			x2_game.mine_state = 2;
+		break;
+	case 2:
+		if (!held)
+		{
+			x2_game.mine_state = 3;
+			break;
+		}
+		if ((pad & X2_PAD_LEFT) && (x2_game.mine_x -= 8) < 0)
+			x2_game.mine_x = 0;
+		if ((pad & X2_PAD_RIGHT) && (x2_game.mine_x += 8) > 319)
+			x2_game.mine_x = 319;
+		if ((pad & X2_PAD_UP) && (x2_game.mine_y -= 8) < 0)
+			x2_game.mine_y = 0;
+		if ((pad & X2_PAD_DOWN) && (x2_game.mine_y += 8) > 191)
+			x2_game.mine_y = 191;
+		dx = x2_game.mine_last_x - x2_game.mine_x;
+		dy = x2_game.mine_last_y - x2_game.mine_y;
+		if (x2_game.mines == X2_MINES_MAX || ((dx < 0 ? -dx : dx) < 32 && (dy < 0 ? -dy : dy) < 32))
+			break;
+		x2_game.mine_last_x = x2_game.mine_x;
+		x2_game.mine_last_y = x2_game.mine_y;
+		s = spawn_from(X2_SHOT_MINE, x2_game.mine_x, x2_game.mine_y, 0, 0, 0);
+		if (s == &spare_shot)
+			break;
+		s->age = x2_game.mine_age;
+		s->dir = rear == X2_ITEM_SUPER_MINES ? 3 : 0;
+		s->frame = x2_mine_frames[s->dir + (s->age >> 1)];
+		s->aim = x2_game.power[X2_SLOT_REAR];
+		s->count = -4 * (int8_t)++x2_game.mines;   /* so they go off four ticks apart */
+		break;
+	default:
+		x2_game.mine_x = towards(x2_game.mine_x, x2_game.ship_x);
+		x2_game.mine_y = towards(x2_game.mine_y, x2_game.ship_y + 25);
+		if (x2_game.mine_x == x2_game.ship_x && x2_game.mine_y == x2_game.ship_y + 25)
+			x2_game.mine_state = 0;
+		break;
+	}
+}
+
 /* Fire: a volley when it is pressed ($104A) and, while it is held, another whenever a
  * count that goes down by the autofire level each tick runs out ($6C40) - every eighth
  * tick to start with.  Each weapon answers in its own way:
@@ -2188,13 +2374,14 @@ static void fire_gun(uint8_t pad)
 	uint8_t fire = (pad & X2_PAD_FIRE) && !x2_game.fire_held, p = x2_game.power[X2_SLOT_NOSE];
 
 	if (!(pad & X2_PAD_FIRE))
-		x2_game.fire_count = X2_FIRE_PERIOD;
+		x2_game.fire_count = (int8_t)x2_game.fire_period;
 	else if ((x2_game.fire_count -= (int8_t)x2_game.autofire) <= 0)
 	{
-		x2_game.fire_count += X2_FIRE_PERIOD;
+		x2_game.fire_count += (int8_t)x2_game.fire_period;
 		fire = 1;
 	}
 	update_launchers(fire);
+	update_weapons(pad, fire);
 	if (x2_game.rear_step && ++x2_game.rear_step == X2_REAR_STEPS)
 		x2_game.rear_step = 0;
 	if (fire)
@@ -2226,7 +2413,146 @@ static void fire_gun(uint8_t pad)
 /* $6086: move, retire once off the play area, otherwise test the shot's position
  * against every enemy's box ($3950); a hit uses the shot up.  (In level 1 the
  * background does not stop shots.) */
-static void move_shots(void)
+/* $3908: everything whose box the area touches is hit - or only the first, when the
+ * thing that goes off is already spent by then (the bomb is; a mine is not) or while
+ * there is something to collect on the screen ($CA4). */
+static void area_hit(int16_t x1, int16_t y1, int16_t x2, int16_t y2, uint8_t damage, uint8_t one)
+{
+	struct x2_enemy *e;
+	uint8_t j, k;
+
+	for (j = 0; j < X2_MAX_ENEMIES; j++)
+	{
+		e = &x2_game.enemies[j];
+		if (e->active && x2 >= e->x1 && x1 <= e->x2 && y2 >= e->y1 && y1 <= e->y2)
+		{
+			hit_enemy(j, damage);
+			if (one)
+				return;
+			for (k = 0; k < X2_MAX_ENEMIES; k++)   /* a credit bubble this hit let go counts too */
+				if (x2_game.enemies[k].active && (x2_game.enemies[k].flags & X2_DEF_PICKUP))
+					return;
+		}
+	}
+	if (!hit_snakes(x1, y1, x2, y2, 1))            /* $4F00C: then the level's own creatures, one of them */
+		hit_boss(x1, y1, x2, y2, damage);
+}
+
+static void go_off(struct x2_shot *s, uint8_t blasts, int8_t from, uint8_t spread, uint8_t big)   /* $4A98 */
+{
+	while (blasts--)
+		spawn_blast(s->x + from + (int16_t)random_below(spread), s->y + from + (int16_t)random_below(spread), big);
+	s->active = 0;
+}
+
+/* $4B12: up 6 lines a tick, three ticks' wait, then four big blasts and 8 damage to the
+ * first thing within 32. */
+static void move_bomb(struct x2_shot *s)
+{
+	if (++s->age == 6)
+		s->age = 0;
+	s->frame = x2_bomb_frames[s->age];
+	if (s->count < 0)
+	{
+		s->count++;
+		s->y -= 6;
+	}
+	else if (s->count == 0)
+		s->count = 3;
+	else if (--s->count == 0)
+	{
+		go_off(s, 4, -20, 40, 1);
+		area_hit(s->x - 32, s->y - 32, s->x + 31, s->y + 31, s->damage, 1);
+	}
+}
+
+/* $4BF6: a mine waits while fire is held, then for its turn; three blasts, and damage
+ * to everything within 16 (small ones, 4) or 24 (big ones, 6). */
+static void move_mine(struct x2_shot *s, uint8_t held)
+{
+	uint8_t big = s->aim != 0;
+
+	if (++s->age == 6)
+		s->age = 0;
+	s->frame = x2_mine_frames[s->dir + (s->age >> 1)];
+	if (held || ++s->count)
+		return;
+	x2_game.mines--;
+	if (big)
+	{
+		go_off(s, 3, -18, 20, 1);
+		area_hit(s->x - 24, s->y - 24, s->x + 23, s->y + 23, 6, 0);
+	}
+	else
+	{
+		go_off(s, 3, -8, 16, 0);
+		area_hit(s->x - 16, s->y - 16, s->x + 16, s->y + 16, 4, 0);
+	}
+}
+
+static uint8_t homing_target(const struct x2_enemy *e)     /* $4256: a creature that is on the screen */
+{
+	return e->active && !(e->flags & (X2_DEF_PICKUP | X2_DEF_PASSIVE)) && e->x2 >= 0 && e->x1 < 320 && e->y2 >= 0 && e->y1 < 192;
+}
+
+static const int8_t homing_dx[8] = {0, 4, 5, 4, 0, -4, -5, -4};    /* $4340 */
+static const int8_t homing_dy[8] = {-5, -4, 0, 4, 5, 4, 0, -4};    /* $4330 */
+
+/* $4210: five ticks out the way it was launched, eight ticks where that got it, then
+ * after a creature picked at random ($2C68): every third tick it turns one eighth
+ * towards it.  With nothing to go after it bursts.  Returns 0 when it is gone or has
+ * no place to test. */
+static uint8_t move_homing(struct x2_shot *s)
+{
+	const struct x2_enemy *e;
+	uint8_t j, n = 0;
+	int8_t d;
+
+	if (++s->age == 0)
+		s->age = 10;
+	s->frame = x2_homing_frames[s->dir * 3 + (s->age < 10 ? 0 : 1 + (s->age & 1))];   /* $3102: one for ten ticks, then two in turn */
+	if (s->count > 0)
+	{
+		if (--s->count < 8)
+			return 1;
+	}
+	else
+	{
+		if (!s->aim || !homing_target(&x2_game.enemies[s->aim - 1]))
+		{
+			for (j = 0; j < X2_MAX_ENEMIES; j++)
+				n += homing_target(&x2_game.enemies[j]);
+			if (!n)
+			{
+				go_off(s, 1, 0, 1, 0);
+				return 0;
+			}
+			n = (uint8_t)random_below(n);
+			for (j = 0; !homing_target(&x2_game.enemies[j]) || n--; j++)
+				;
+			s->aim = j + 1;
+		}
+		if (s->count == 0 || ++s->count == 0)
+		{
+			e = &x2_game.enemies[s->aim - 1];
+			d = (int8_t)(aim(e->x1 + 2 - s->x, e->y1 + 2 - s->y) - s->dir);
+			if (d)
+			{
+				s->dir = (s->dir + ((d & 7) < 4 ? 1 : 7)) & 7;
+				s->count = -3;
+				s->age = 10;
+				s->frame = x2_homing_frames[s->dir * 3 + 1];
+			}
+		}
+	}
+	s->y += homing_dy[s->dir];
+	s->x += homing_dx[s->dir];
+	if ((uint16_t)s->y >= 192 || (uint16_t)s->x >= 320)
+		s->active = 0;
+	return s->active;
+}
+
+static void move_shots(uint8_t held)
 {
 	const struct x2_frame *f;
 	struct x2_enemy *e;
@@ -2237,11 +2563,23 @@ static void move_shots(void)
 	{
 		if (!x2_game.shots[i].active)
 			continue;
+		if (x2_game.shots[i].kind == X2_SHOT_BOMB)
+		{
+			move_bomb(&x2_game.shots[i]);
+			continue;
+		}
+		if (x2_game.shots[i].kind == X2_SHOT_MINE)
+		{
+			move_mine(&x2_game.shots[i], held);
+			continue;
+		}
+		if (x2_game.shots[i].kind == X2_SHOT_HOMING && !move_homing(&x2_game.shots[i]))
+			continue;
 		x2_game.shots[i].x += x2_game.shots[i].dx;
 		x2_game.shots[i].y += x2_game.shots[i].dy;
 		x = x2 = x2_game.shots[i].x;
 		y = y2 = x2_game.shots[i].y;
-		if ((uint16_t)x >= 0x138 || (uint16_t)y >= 0xc0)
+		if (x2_game.shots[i].kind != X2_SHOT_HOMING && ((uint16_t)x >= 0x138 || (uint16_t)y >= 0xc0))
 		{
 			x2_game.shots[i].active = 0;
 			continue;
@@ -2360,7 +2698,7 @@ void game_tick(uint8_t pad)
 	update_snakes();
 	update_boss_arm();
 	update_boss();
-	move_shots();
+	move_shots((pad & X2_PAD_FIRE) != 0);
 	update_bullets();
 	update_blasts();
 	end_level();

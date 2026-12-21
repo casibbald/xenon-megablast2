@@ -6,69 +6,70 @@
 #include "shop.h"
 #include "x2_formats.h"
 
-#define X2_SHIP_SLOT        0
-#define X2_SHOT_SLOT        1     /* first of X2_MAX_SHOTS sprite slots */
-#define X2_ENEMY_SLOT       (X2_SHOT_SLOT + X2_MAX_SHOTS)
-#define X2_BULLET_SLOT      (X2_ENEMY_SLOT + X2_MAX_ENEMIES)
-#define X2_BLAST_SLOT       (X2_BULLET_SLOT + X2_MAX_BULLETS)    /* all 64 hardware sprites */
+#define X2_SPRITES          64    /* what Vicky has */
 
-/* An object that was hit this tick is drawn for one tick as a shape in one colour
- * ($1594). */
+/* The hardware sprites are handed out afresh for every frame, in the order things lie
+ * over each other: the ship, its shots, the creatures, what else is made of creatures'
+ * sprites (the end creature's parts, the weapons on the ship, the arena worms), bullets
+ * and explosions.  Creatures and bullets always get theirs; when there are not enough
+ * for the rest, the last to ask go without for that frame. */
+static uint8_t next_sprite, kept;         /* the next free one; how many are held back for what must be shown */
+
+static void show(uint16_t frame, int16_t x, int16_t y)
+{
+	if (next_sprite + kept < X2_SPRITES)
+		plat_show_sprite(next_sprite++, frame, x, y);
+}
+
 static void draw_objects(void)
 {
-	static uint8_t spare_slot[X2_MAX_ENEMIES];
-	uint8_t i, n, k, pass, spare, used;
+	uint8_t i, n, k, pass;
 	uint16_t frame;
 	int16_t x, y;
 
+	next_sprite = kept = 0;
+	for (i = 0; i < X2_MAX_ENEMIES; i++)
+		kept += x2_game.enemies[i].active && !(x2_game.enemies[i].flags & X2_DEF_TILES);
+	for (i = 0; i < X2_MAX_BULLETS; i++)
+		kept += x2_game.bullets[i].active;
 	if (game_ship_visible())
-		plat_show_sprite(X2_SHIP_SLOT, game_ship_frame(), x2_game.ship_x, x2_game.ship_y);
-	else
-		plat_hide_sprite(X2_SHIP_SLOT);
+		show(game_ship_frame(), x2_game.ship_x, x2_game.ship_y);
 	for (i = 0; i < X2_MAX_SHOTS; i++)
 		if (x2_game.shots[i].active)
-			plat_show_sprite(X2_SHOT_SLOT + i, x2_game.shots[i].frame, x2_game.shots[i].x, x2_game.shots[i].y);
-		else
-			plat_hide_sprite(X2_SHOT_SLOT + i);
-	spare = 0;
+			show(x2_game.shots[i].frame, x2_game.shots[i].x, x2_game.shots[i].y);
 	for (i = 0; i < X2_MAX_ENEMIES; i++)
 		if (x2_game.enemies[i].active && !(x2_game.enemies[i].flags & X2_DEF_TILES))
 		{
+			kept--;
 			if (x2_game.enemies[i].flash)
-				plat_flash_sprite(X2_ENEMY_SLOT + i, x2_game.enemies[i].anim.frame, game_enemy_x(i), game_enemy_y(i));
+				plat_flash_sprite(next_sprite++, x2_game.enemies[i].anim.frame, game_enemy_x(i), game_enemy_y(i));
 			else
-				plat_show_sprite(X2_ENEMY_SLOT + i, x2_game.enemies[i].anim.frame, game_enemy_x(i), game_enemy_y(i));
+				plat_show_sprite(next_sprite++, x2_game.enemies[i].anim.frame, game_enemy_x(i), game_enemy_y(i));
 		}
-		else
-			spare_slot[spare++] = X2_ENEMY_SLOT + i;
-	/* The arena worms borrow the enemy sprites that are not in use.  Their parts sit
-	 * four pixels apart, so the first part and every second one after it make a whole
-	 * worm; the parts in between are shown only if sprites are left over. */
-	used = 0;
-	for (n = 0; n <= X2_BOSS_ARM && used < spare; n++)          /* so does the end creature: weak spot and arm */
+	for (n = 0; n <= X2_BOSS_ARM; n++)                          /* the end creature: weak spot and arm */
 		if (game_boss_sprite(n, &frame, &x, &y))
-			plat_show_sprite(spare_slot[used++], frame, x, y);
+			show(frame, x, y);
 	plat_place_block(game_block(&x, &y), x, y);
-	for (n = 0; n < X2_FITTINGS && used < spare; n++)           /* and what shows of the ship's weapons */
+	for (n = 0; n < X2_FITTINGS; n++)                           /* what shows of the ship's weapons */
 		if (game_fitting(n, &frame, &x, &y))
-			plat_show_sprite(spare_slot[used++], frame, x, y);
-	for (pass = 0; pass < 3 && used < spare; pass++)
-		for (n = 0; n < X2_SNAKES && used < spare; n++)
-			for (k = pass == 0 ? 0 : pass; k < X2_SNAKE_PARTS && used < spare; k += pass == 0 ? X2_SNAKE_PARTS : 2)
+			show(frame, x, y);
+	/* The arena worms' parts sit four pixels apart, so the first part and every second
+	 * one after it make a whole worm; the parts in between are shown only if sprites are
+	 * left over. */
+	for (pass = 0; pass < 3; pass++)
+		for (n = 0; n < X2_SNAKES; n++)
+			for (k = pass == 0 ? 0 : pass; k < X2_SNAKE_PARTS; k += pass == 0 ? X2_SNAKE_PARTS : 2)
 				if (game_snake_part(n, k, &frame, &x, &y))
-					plat_show_sprite(spare_slot[used++], frame, x, y);
-	while (used < spare)
-		plat_hide_sprite(spare_slot[used++]);
+					show(frame, x, y);
+	kept = 0;
 	for (i = 0; i < X2_MAX_BULLETS; i++)
 		if (x2_game.bullets[i].active)
-			plat_show_sprite(X2_BULLET_SLOT + i, x2_game.bullets[i].frame, game_bullet_x(i), game_bullet_y(i));
-		else
-			plat_hide_sprite(X2_BULLET_SLOT + i);
+			show(x2_game.bullets[i].frame, game_bullet_x(i), game_bullet_y(i));
 	for (i = 0; i < X2_MAX_BLASTS; i++)
 		if (x2_game.blasts[i].active)
-			plat_show_sprite(X2_BLAST_SLOT + i, x2_game.blasts[i].anim.frame, x2_game.blasts[i].x, x2_game.blasts[i].y);
-		else
-			plat_hide_sprite(X2_BLAST_SLOT + i);
+			show(x2_game.blasts[i].anim.frame, x2_game.blasts[i].x, x2_game.blasts[i].y);
+	while (next_sprite < X2_SPRITES)
+		plat_hide_sprite(next_sprite++);
 }
 
 /* Calls into the front end are made with its set of tables in reach (platform.h). */

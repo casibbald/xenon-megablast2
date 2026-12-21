@@ -19,11 +19,11 @@
 #define X2_BACK_ROOM       16    /* $CEE: how far behind the scroll the back limit trails */
 #define X2_BOOST_TICKS     35    /* ticks of non-standard scroll speed before it doubles */
 #define X2_HISTORY         17    /* recorded positions; a collision rewinds through them */
-#define X2_MAX_SHOTS       16
+#define X2_MAX_SHOTS       24    /* with the weapons' bombs, missiles and mines; main.c hands out the 64 sprites by need */
 #define X2_SHOT_SPEED      9     /* pixels per tick, straight up ($43E0) */
 #define X2_MAX_ENEMIES     24
 #define X2_MAX_BULLETS     16
-#define X2_MAX_BLASTS      7     /* with the ship, 16 shots, 24 enemies and 16 bullets: 64 sprites */
+#define X2_MAX_BLASTS      7
 #define X2_SHIP_ENERGY     39    /* $CC6 at the start of a life */
 #define X2_TOUCH_DAMAGE    8     /* touching an enemy; twice that for a big one ($67CE) */
 #define X2_BULLET_DAMAGE   4     /* $41DA */
@@ -49,6 +49,10 @@
 #define X2_SHOT_POINT      0     /* a shot hits with its position ($3950) */
 #define X2_SHOT_MISSILE    1     /* a missile hits with its frame's box ($38C4) */
 #define X2_SHOT_ROCKET     2     /* a missile launcher's: a shot with two pictures in turn ($3108) */
+#define X2_SHOT_BOMB       3     /* $4B12: rises, waits, goes off */
+#define X2_SHOT_HOMING     4     /* $4210: turns towards a creature */
+#define X2_SHOT_MINE       5     /* $4BAC: lies where it was laid until fire is let go */
+#define X2_MINES_MAX       10    /* $43A */
 #define X2_TRACKED_WAVES   8
 #define X2_SNAKES          5     /* $5004C: worms in the arena at once */
 #define X2_SNAKE_CELLS     16
@@ -68,12 +72,16 @@
 #define X2_ITEM_AUTOFIRE   5
 #define X2_ITEM_HEALTH_2   7
 #define X2_ITEM_REAR_SHOT  8
+#define X2_ITEM_MINES      9     /* the mine layer */
 #define X2_ITEM_SIDE_SHOT  10
 #define X2_ITEM_POWERUP    12
+#define X2_ITEM_SUPER_MINES 13    /* the same with the bigger mines */
 #define X2_ITEM_DOUBLE     14
 #define X2_ITEM_CANNON     15
 #define X2_ITEM_MISSILES   17    /* the missile launcher */
+#define X2_ITEM_BOMB       21
 #define X2_ITEM_EXTRA_LIFE 22
+#define X2_ITEM_HOMING     23    /* homing missiles */
 #define X2_ITEM_PROTECTION 24
 
 /* Level 1's end creature.  Places are from the top-left corner of its block. */
@@ -118,11 +126,14 @@ struct x2_shot
 {
 	uint8_t  active;
 	uint8_t  damage;          /* $42 + $7AF4: the weapon's power level + 1 */
-	uint8_t  kind;            /* X2_SHOT_POINT or X2_SHOT_MISSILE */
+	uint8_t  kind;            /* X2_SHOT_* */
 	uint8_t  age;             /* ticks flown: a missile's picture changes every second tick */
 	uint16_t frame;
 	int16_t  x, y;
 	int8_t   dx, dy;
+	int8_t   count;           /* $28: a bomb's rise and fuse, a homing missile's timer, a mine's fuse */
+	uint8_t  dir;             /* $2A: a homing missile's direction, 0 = up, clockwise; a mine's first picture */
+	uint8_t  aim;             /* $30: the creature a homing missile is after, + 1; a mine's level ($42) */
 };
 
 struct x2_wave_track          /* $43C: a wave whose objects are all destroyed leaves a credit bubble */
@@ -226,6 +237,13 @@ struct x2_game_state
 	struct x2_history history[X2_HISTORY];
 	uint8_t  fire_held;       /* fire was down last tick: a press is a volley */
 	int8_t   fire_count;      /* $C60: counts down while fire is held; at 0 another volley */
+	uint8_t  fire_period;     /* $C62: what it counts down from: 8, 12 once a bomb is fitted, 30 with homing missiles */
+	int8_t   bomb_wait, homing_wait;      /* $5E of those weapons: ticks until the next may go */
+	uint8_t  mine_state;      /* $28 of the mine layer: 0 behind the ship, 1 flying up, 2 steered and laying, 3 coming back */
+	uint8_t  mines;           /* $43A: mines lying */
+	uint8_t  mine_age;        /* its picture: three, two ticks each ($30A2, $30C0) */
+	int16_t  mine_x, mine_y;  /* where the layer is */
+	int16_t  mine_last_x, mine_last_y;    /* $4E8: where it laid the last one */
 	uint8_t  autofire;        /* $C64: what it counts down by, 1..4 */
 	uint8_t  protection;      /* $D99: bought in the shop; what hurts the ship costs half, until the next shop */
 	uint8_t  shop_due;        /* $A6C: X2_SHOP_MID when the ship has passed the midway line; whoever runs the shop clears it */
@@ -301,7 +319,7 @@ int16_t  game_enemy_y(uint8_t slot);
 int16_t  game_bullet_x(uint8_t slot);
 int16_t  game_bullet_y(uint8_t slot);
 uint8_t  game_snake_part(uint8_t n, uint8_t k, uint16_t *frame, int16_t *x, int16_t *y);
-#define X2_FITTINGS 10    /* four pods, their four flames, the double shot's nose, the rear gun */
+#define X2_FITTINGS 11    /* four pods, their four flames, the double shot's nose, the rear gun, the mine layer */
 uint8_t  game_fitting(uint8_t n, uint16_t *frame, int16_t *x, int16_t *y);     /* what shows of the weapons on the ship */
 uint8_t  game_block(int16_t *x, int16_t *y);
 uint8_t  game_boss_sprite(uint8_t n, uint16_t *frame, int16_t *x, int16_t *y);

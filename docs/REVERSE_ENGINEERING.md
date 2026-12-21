@@ -348,15 +348,44 @@ sheets are in memory order and mostly unnamed.
   `$348C` (rest and six frames). One tick after a press it lets go two plain shots
   (animation `$3108`, two frames) from (-3, -16) and (5, -16) of the pod, 9 lines a
   tick, damage 1.
+* **Fire period** (`$C62`): what the count for held fire starts from. Fitting the
+  forward shot, double shot, side shot or flamer sets it to 8; the bomb sets it to 12
+  and the homing missiles to 30 - so with those the ship's guns fire less often too.
+* **Bomb** (item 21, `$555E` fits it in slot 6 in place of what is there; weapon
+  `$5E5A`, object `$4B12`, pictures `$2DAE`): on a volley, if none is in flight and 16
+  ticks have passed since the last, one starts 12 lines above the ship. It rises 6
+  lines a tick for (its y / 16) + 4 ticks, waits 3 more, then leaves four big blasts
+  (`$4A98`, at random within 20) and calls `$3908` with the box 32 around it and 8
+  damage (`$7AFA`). The object is already marked as spent when it does, and `$3908`
+  stops after a hit once its caller is spent - so the bomb hurts the first thing in
+  the list that it reaches, not everything.
+* **`$3908`**, the area hit: every object of the enemy list whose box touches the
+  area is hit; it stops early when the caller is spent or while something to collect
+  is on the screen (`$CA4`); with the list done, the level's own routine (`$4F00C`)
+  may name one more target.
+* **Homing missiles** (item 23, `$55FC`: rear slot if free, else slot 6, replacing
+  what is in slot 6 if both are taken - the shop only sells them with one of the two
+  free; weapon `$5F0C`, object `$4210`): on a volley, if none is in flight and 19
+  ticks have passed, four leave the ship in directions 7, 5, 3 and 1 (0 = up,
+  clockwise; steps at `$4340`/`$4330`: 5 straight, 4 and 4 diagonally). Each flies 5
+  ticks, hangs for 8, then takes a target (`$2C68`: one of the objects on screen, at
+  random) and every third tick turns one eighth towards it (`$39A4`). It is a point
+  (`$3950`), does 1 damage (`$7AEA`) and is used up; off the screen it is dropped;
+  with nothing to go after it bursts. Pictures: for each direction one for the first
+  ten ticks, then two in turn (`$3102` + 30 x direction).
+* **Mine layer** (items 9 and 13, `$58E2`/`$598E`: rear slot, in place of what is
+  there; with one fitted already the level goes up, top level 1; object `$4BAC`,
+  pictures `$30A2` / `$30C0`): at rest it sits 25 lines behind the ship. Held fire
+  sends it up 12 lines a tick until it is within 16 of the top; from then on the
+  stick moves it 8 a tick and it lays a mine - a copy of itself - whenever it is 32
+  from the last one in x or y, ten at most (`$43A`), the nth with a fuse of 4n ticks.
+  With fire let go it comes back at up to 8 a tick each way, and the fuses run: three
+  blasts and an area hit, 16 around and 4 damage at level 0, 24 around and 6 at
+  level 1. Item 13 is the layer at level 1 with bigger pictures.
 * Not ported yet, as far as they are decoded: flamer (item 20, `$4402`: two flame
   objects a tick while fire is held, `$5FF2`, up 12 a tick with a random drift);
-  bomb (21, `$5E5A`/`$4B12`: one at a time, rises 6 a tick, waits 3, then four blasts
-  and 8 damage to everything within 32); homing missile (23, `$5F0C`/`$4210`: four,
-  each steering one of eight directions a tick toward a target); mines (9 and 13,
-  `$4BAC`: held fire sends one up 12 a tick, steered with the stick, exploding on
-  release); electro ball (11, `$469A`); drone (19, `$454A`); laser (18,
-  `$47A8`/`$4848`); dive (16, `$CA0`); super Nashwan power (6, `$CA2`, `$5240`);
-  shades (25, `$C90`).
+  electro ball (11, `$469A`); drone (19, `$454A`); laser (18, `$47A8`/`$4848`); dive
+  (16, `$CA0` += 3); super Nashwan power (6, `$CA2`, `$5240`); shades (25, `$C90`).
 * What a weapon may be bought over (`$11024`): a nose weapon replaces the forward
   shot or raises the same weapon; a side weapon needs a free place; the rear and
   slot 6 take a weapon when empty, or the same weapon below its top level. `$5D76`
