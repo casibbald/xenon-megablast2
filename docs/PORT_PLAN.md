@@ -67,7 +67,7 @@ I/O and $E000-$FFFF the kernel. The port uses them like this:
 
 | Slot | Addresses | Holds |
 | --- | --- | --- |
-| 0-4 | $0280-$9FFF | The program: code, the small tables, variables, a 512-byte stack (40 KB; about 1.1 KB free with the whole of level 1, the calls into the front end, the weapons, the stars and the player of the tune and the effects in - see "Room left") |
+| 0-4 | $0280-$9FFF | The program: code, the small tables, variables, a 512-byte stack (40 KB; about 0.5 KB free with the whole of level 1, the calls into the front end, the weapons, the stars and the player of the tune and the effects in - see "Room left") |
 | 5 | $A000-$BFFF | A window on the big read-only tables, one 8 KB block at a time - or on the front end, which is code and tables in RAM block 5 (7.0 KB of 8.2) |
 | 7 | $E000-$FFFF | The kernel; f256lib maps other memory here, with interrupts off, for its far pokes |
 
@@ -449,7 +449,7 @@ picture the front end uses.
   level's colours 4 to 7; a tick erases and plots only the ones that changed line.
   Being behind the tiles and sprites they show only where nothing else is, as in the
   original.
-* **Room left**: 1.1 KB of the main region is free with the player of the tune and
+* **Room left**: 0.5 KB of the main region is free (1.1 KB before the electro ball) with the player of the tune and
   the effects in (the linker map's "heap" is what is left: `$9978`-`$9E00` in the
   package's build); the front end's block has 0.5 KB, the shop's 0.3 KB. Two things
   made the room. The arrays only the front end or only the shop uses (star positions,
@@ -595,9 +595,11 @@ of neighbours one DMA copy).
    leads to the next. The intro program's sequence: both credits, the title picture,
    the two music logos. The shop, half-way through a level and after it, with what the
    game core can deliver; the goodbye after level 5. Held fire repeats, and autofire.
-2. Still to do for level 1: the two items its shops are out of (super Nashwan power,
-   electro ball); the worms' debris and the end creature's twenty explosions; two
-   players; the intro's sampled music.
+2. Still to do for level 1: super Nashwan power, which its second shop sells and which
+   needs the laser and the drone ported first (it fits two of one and one of the
+   other for 170 ticks); the worms' debris and the end creature's twenty explosions;
+   two players; the intro's sampled music. Room for them: 0.5 KB of the main region
+   is free with the electro ball in, so game code has to move to a block of its own.
 3. Run it on the real F256K and fix what the hardware shows.
 4. Levels 2-5: their own creatures and end creatures (their maps, waves and paths load
    and play now).

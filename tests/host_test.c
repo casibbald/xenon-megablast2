@@ -1151,6 +1151,58 @@ static int sounds(void)
 	return bad;
 }
 
+/* The electro ball: behind the ship; out while fire is held, going four times as far as
+ * the ship; 4 to what it touches, with its sound; back at 8 a tick when fire is let go. */
+static int ball(void)
+{
+	int bad = 0, t, x0, k;
+	struct x2_enemy *d;
+
+	fresh();
+	game_shop_buy(X2_ITEM_BALL);
+	if (x2_game.weapon[X2_SLOT_REAR] != X2_ITEM_BALL || game_shop_room(X2_ITEM_BALL))
+		bad |= 1;
+	quiet(0);
+	if (x2_game.mine_x != x2_game.ship_x || x2_game.mine_y != x2_game.ship_y + 25 || x2_game.mine_state)
+		bad |= 2;
+	x0 = x2_game.ship_x;
+	quiet(X2_PAD_FIRE);
+	if (x2_game.mine_state != 1 || x2_game.mine_x != x0)
+		bad |= 4;
+	quiet(X2_PAD_FIRE | X2_PAD_RIGHT);
+	if (x2_game.ship_x == x0 || x2_game.mine_x - x0 != 4 * (x2_game.ship_x - x0))
+		bad |= 8;
+	d = dummy(0, x2_game.mine_x, x2_game.mine_y, 20);
+	memset(fx_asked, 0, sizeof fx_asked);
+	quiet(X2_PAD_FIRE);
+	quiet(X2_PAD_FIRE);
+	k = (20 - d->energy) / 4;
+	if (k < 1 || k > 2 || d->energy != 20 - 4 * k || fx_asked[X2_FX_BALL] != k)
+		bad |= 16;
+	d->active = 0;
+	d->pickup = 0;
+	x0 = x2_game.mine_x;
+	quiet(0);                                      /* the tick fire is let go it stays */
+	if (x2_game.mine_state != 2 || x2_game.mine_x != x0)
+		bad |= 32;
+	quiet(0);
+	if (x2_game.mine_x == x0 || x0 - x2_game.mine_x > 8)
+		bad |= 32;
+	for (t = 0; t < 60 && x2_game.mine_state; t++)
+		quiet(0);
+	if (x2_game.mine_state || x2_game.mine_x != x2_game.ship_x || x2_game.mine_y != x2_game.ship_y + 25)
+		bad |= 64;
+	for (t = 0; t < 40; t++)
+		quiet(X2_PAD_FIRE | X2_PAD_RIGHT | X2_PAD_DOWN);
+	if (x2_game.mine_x != 319 || x2_game.mine_y != 191)
+		bad |= 128;
+	game_shop_buy(X2_ITEM_MINES);                  /* the mine layer takes its place */
+	if (x2_game.weapon[X2_SLOT_REAR] != X2_ITEM_MINES || x2_game.mine_state)
+		bad |= 256;
+	x2_game.weapon[X2_SLOT_REAR] = 0;
+	return bad;
+}
+
 static void fire_and_shop(void)
 {
 	const struct x2_level_data *lv = levels[level_no - 1];
@@ -1209,6 +1261,11 @@ static void fire_and_shop(void)
 		bad = stars() << 27;
 	if (!bad)
 		bad = sounds() << 20;
+	if (!bad && (t = ball()) != 0)
+	{
+		printf("the electro ball: checks %d\n", t);
+		bad = 1 << 26;
+	}
 	x2_game.energy = 0;
 	game_tick(0);
 	for (t = 0; t < 400 && !x2_game.resumed; t++)

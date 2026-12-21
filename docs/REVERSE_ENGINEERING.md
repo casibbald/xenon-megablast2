@@ -421,8 +421,22 @@ sheets are in memory order and mostly unnamed.
   level 1. Item 13 is the layer at level 1 with bigger pictures.
 * Not ported yet, as far as they are decoded: flamer (item 20, `$4402`: two flame
   objects a tick while fire is held, `$5FF2`, up 12 a tick with a random drift);
-  electro ball (11, `$469A`); drone (19, `$454A`); laser (18, `$47A8`/`$4848`); dive
-  (16, `$CA0` += 3); super Nashwan power (6, `$CA2`, `$5240`); shades (25, `$C90`).
+  drone (19, weapon `$2C`, `$454A`, at the rear); laser (18, weapon `$20`, `$47A8`/
+  `$4848`, a side place); dive (16, `$CA0` += 3); shades (25, `$C90`); super Nashwan
+  power (6, `$CA2` = 170 ticks, `$5240`): it puts the weapons' table (`$C66`, 21
+  words) and object list aside, clears them and fits two cannons, two lasers, a drone,
+  the side shot and the double shot, the last four at level 2; when `$CA2` has run
+  down (`$6C16`, with a bar drawn by `$6B94`) `$6C68` removes them and puts the old
+  ones back. So it needs the laser and the drone.
+* **Electro ball** (item 11, weapon `$4C`, `$584A`, `$469A`; at the rear instead of
+  what is there, one level): nine pictures in turn (`$31F2`). It rides 25 lines below
+  where the ship was four ticks ago (`$46C`: the last four of the ship's places
+  before its move, `$4E4`, shifted along every tick at `$68D8`; the mine layer and
+  the drone rest there too). With fire held it is let go: each tick it moves four
+  times as far as the ship did (`$3923C` - `$4E4`), kept inside 0-319 and 0-191, and
+  the first creature whose box touches its own (`$38C4`: the enemy list, then the
+  level's own) takes 4 (`$7AEC`, through `$615A`) with effect `$12`. With fire let go
+  it comes back, 8 a tick at most each way, and is at rest again when it arrives.
 * What a weapon may be bought over (`$11024`): a nose weapon replaces the forward
   shot or raises the same weapon; a side weapon needs a free place; the rear and
   slot 6 take a weapon when empty, or the same weapon below its top level. `$5D76`

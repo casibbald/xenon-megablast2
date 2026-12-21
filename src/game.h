@@ -75,6 +75,7 @@
 #define X2_ITEM_REAR_SHOT  8
 #define X2_ITEM_MINES      9     /* the mine layer */
 #define X2_ITEM_SIDE_SHOT  10
+#define X2_ITEM_BALL       11    /* the electro ball */
 #define X2_ITEM_POWERUP    12
 #define X2_ITEM_SUPER_MINES 13    /* the same with the bigger mines */
 #define X2_ITEM_DOUBLE     14

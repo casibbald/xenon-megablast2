@@ -41,7 +41,7 @@ ITEMS = 25
 OUT_OF_STOCK, MORE = 26, 27
 # What the port's game can deliver.  The rest are weapons and extras it does not have
 # yet: they are in the shop as "out of stock".
-STOCK = (2, 3, 4, 5, 7, 8, 9, 10, 12, 13, 14, 15, 17, 21, 22, 23, 24)
+STOCK = (2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 21, 22, 23, 24)
 TEXTS = (("SELL", 0x1243C), ("BUY", 0x1245A), ("NO_ROOM", 0x10FAE), ("NO_STOCK", 0x1118C), ("CASH", 0x111B3),
          ("ELSE", 0x111C8), ("PAID", 0x11314), ("PAY", 0x114AE), ("COST", 0x114BC), ("POWER", 0x1163C),
          ("BASEMENT", 0x125C4), ("MUST_GO", 0x125E8), ("LAST", 0x125FB), ("END1", 0x10864), ("END2", 0x1087F),

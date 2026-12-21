@@ -244,9 +244,13 @@ static void take_weapon(uint8_t item)
 		if (rear != item && extra != item)
 			fit(rear ? X2_SLOT_EXTRA : X2_SLOT_REAR, item);
 		break;
-	case X2_ITEM_MINES:                            /* $58E2, $598E: at the rear, instead of what is there; with a */
-	case X2_ITEM_SUPER_MINES:                      /* mine layer there already, its mines go up a level */
-		if (rear == X2_ITEM_MINES || rear == X2_ITEM_SUPER_MINES)
+	case X2_ITEM_BALL:                             /* $584A: at the rear, instead of what is there */
+		if (rear == item)
+			break;
+		/* fall through */
+	case X2_ITEM_MINES:                            /* $58E2, $598E: the same; with a mine layer there already, */
+	case X2_ITEM_SUPER_MINES:                      /* its mines go up a level */
+		if (item != X2_ITEM_BALL && (rear == X2_ITEM_MINES || rear == X2_ITEM_SUPER_MINES))
 			raise(X2_SLOT_REAR);
 		else
 		{
@@ -1140,6 +1144,7 @@ uint8_t game_shop_room(uint8_t item)
 		break;
 	case X2_ITEM_MINES:
 	case X2_ITEM_SUPER_MINES:
+	case X2_ITEM_BALL:
 		slot = X2_SLOT_REAR;
 		break;
 	case X2_ITEM_HOMING:                           /* $110E4: one of its two places free */
@@ -1172,7 +1177,7 @@ void game_shop_buy(uint8_t item)
 		x2_game.protection = 1;
 	else if (item == X2_ITEM_REAR_SHOT || item == X2_ITEM_SIDE_SHOT || item == X2_ITEM_DOUBLE || item == X2_ITEM_CANNON
 	         || item == X2_ITEM_MISSILES || item == X2_ITEM_MINES || item == X2_ITEM_SUPER_MINES || item == X2_ITEM_BOMB
-	         || item == X2_ITEM_HOMING)
+	         || item == X2_ITEM_HOMING || item == X2_ITEM_BALL)
 		take_weapon(item);
 }
 
@@ -2188,11 +2193,16 @@ uint8_t game_fitting(uint8_t n, uint16_t *frame, int16_t *x, int16_t *y)
 		*frame = x2_rear_gun_frames[x2_game.rear_step];
 		return x2_game.weapon[X2_SLOT_REAR] == X2_ITEM_REAR_SHOT;
 	}
-	if (n == 10)                                   /* the mine layer, wherever it is */
+	if (n == 10)                                   /* the mine layer or the electro ball, wherever it is */
 	{
 		item = x2_game.weapon[X2_SLOT_REAR];
 		*x = x2_game.mine_x;
 		*y = x2_game.mine_y;
+		if (item == X2_ITEM_BALL)
+		{
+			*frame = x2_ball_frames[x2_game.mine_age];
+			return 1;
+		}
 		*frame = x2_mine_frames[(item == X2_ITEM_SUPER_MINES ? 3 : 0) + (x2_game.mine_age >> 1)];
 		return item == X2_ITEM_MINES || item == X2_ITEM_SUPER_MINES;
 	}
@@ -2336,6 +2346,53 @@ static int16_t towards(int16_t from, int16_t to)   /* $4DEE: 8 a tick at most */
 	return from + (d > 8 ? 8 : d < -8 ? -8 : d);
 }
 
+static uint8_t area_hit(int16_t x1, int16_t y1, int16_t x2, int16_t y2, uint8_t damage, uint8_t one);
+static int16_t ship_was_x, ship_was_y;             /* $4E4: where the ship was before this tick's move */
+
+static int16_t within(int16_t v, int16_t top)
+{
+	return v < 0 ? 0 : v > top ? top : v;
+}
+
+/* The electro ball ($469A; it uses the mine layer's variables, having its place).  It
+ * rides 25 lines behind the ship.  While fire is held it goes four times as far as
+ * the ship moves, anywhere on the screen, and the first creature it touches in a tick
+ * takes 4 ($7AEC); with fire let go it comes back, 8 a tick at most each way.  (The
+ * original docks it and the mine layer where the ship was four ticks ago, $46C; here
+ * that is where the ship is.) */
+static void update_ball(uint8_t pad)
+{
+	if (++x2_game.mine_age >= 9)
+		x2_game.mine_age = 0;
+	if (x2_game.mine_state == 2)
+	{
+		x2_game.mine_x = towards(x2_game.mine_x, x2_game.ship_x);
+		x2_game.mine_y = towards(x2_game.mine_y, x2_game.ship_y + 25);
+		if (x2_game.mine_x == x2_game.ship_x && x2_game.mine_y == x2_game.ship_y + 25)
+			x2_game.mine_state = 0;
+		return;
+	}
+	if (!(pad & X2_PAD_FIRE))
+	{
+		if (x2_game.mine_state)
+			x2_game.mine_state = 2;
+		else
+		{
+			x2_game.mine_x = x2_game.ship_x;
+			x2_game.mine_y = x2_game.ship_y + 25;
+		}
+		return;
+	}
+	if (x2_game.mine_state)
+	{
+		x2_game.mine_x = within(x2_game.mine_x + 4 * (x2_game.ship_x - ship_was_x), 319);
+		x2_game.mine_y = within(x2_game.mine_y + 4 * (x2_game.ship_y - ship_was_y), 191);
+	}
+	x2_game.mine_state = 1;
+	if (area_hit(x2_game.mine_x - 4, x2_game.mine_y - 4, x2_game.mine_x + 3, x2_game.mine_y + 3, 4, 1))
+		sound_effect(X2_FX_BALL, 0);                   /* $46E0 */
+}
+
 /* The weapons that are objects of their own.
  *   Bomb ($5E5A): with fire, one at a time and 16 ticks apart, from 12 lines above the
  *   ship; it rises for (its height / 16) + 4 ticks.
@@ -2372,9 +2429,14 @@ static void update_weapons(uint8_t pad, uint8_t fire)
 			s->count = 13;
 		}
 	}
+	if (rear == X2_ITEM_BALL)
+	{
+		update_ball(pad);
+		return;
+	}
 	if (rear != X2_ITEM_MINES && rear != X2_ITEM_SUPER_MINES)
 		return;
-	if (++x2_game.mine_age == 6)
+	if (++x2_game.mine_age >= 6)
 		x2_game.mine_age = 0;
 	switch (x2_game.mine_state)
 	{
@@ -2484,10 +2546,10 @@ static void fire_gun(uint8_t pad)
 /* $3908: everything whose box the area touches is hit - or only the first, when the
  * thing that goes off is already spent by then (the bomb is; a mine is not) or while
  * there is something to collect on the screen ($CA4). */
-static void area_hit(int16_t x1, int16_t y1, int16_t x2, int16_t y2, uint8_t damage, uint8_t one)
+static uint8_t area_hit(int16_t x1, int16_t y1, int16_t x2, int16_t y2, uint8_t damage, uint8_t one)   /* 1: something was hit */
 {
 	struct x2_enemy *e;
-	uint8_t j, k;
+	uint8_t j, k, hit = 0;
 
 	for (j = 0; j < X2_MAX_ENEMIES; j++)
 	{
@@ -2495,15 +2557,17 @@ static void area_hit(int16_t x1, int16_t y1, int16_t x2, int16_t y2, uint8_t dam
 		if (e->active && x2 >= e->x1 && x1 <= e->x2 && y2 >= e->y1 && y1 <= e->y2)
 		{
 			hit_enemy(j, damage);
+			hit = 1;
 			if (one)
-				return;
+				return 1;
 			for (k = 0; k < X2_MAX_ENEMIES; k++)   /* a credit bubble this hit let go counts too */
 				if (x2_game.enemies[k].active && (x2_game.enemies[k].flags & X2_DEF_PICKUP))
-					return;
+					return 1;
 		}
 	}
-	if (!hit_snakes(x1, y1, x2, y2, 1))            /* $4F00C: then the level's own creatures, one of them */
-		hit_boss(x1, y1, x2, y2, damage);
+	if (hit_snakes(x1, y1, x2, y2, 1))             /* $4F00C: then the level's own creatures, one of them */
+		return 1;
+	return hit_boss(x1, y1, x2, y2, damage) | hit;
 }
 
 static void go_off(struct x2_shot *s, uint8_t blasts, int8_t from, uint8_t spread, uint8_t big)   /* $4A98 */
@@ -2820,6 +2884,8 @@ void game_tick(uint8_t pad)
 			anim_tick(&x2_game.ship_anim);
 		return;
 	}
+	ship_was_x = x2_game.ship_x;
+	ship_was_y = x2_game.ship_y;
 	move_ship(pad);
 	fire_gun(pad);
 	start_waves();
