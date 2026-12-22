@@ -54,7 +54,8 @@ images and runs `make assets check test f256k package`.
 The disk images are not here. CI reads them from a private companion repository
 (`casibbald/xenon-megablast2-private`: `disks/disk1.zip`, `disks/disk2.zip`) through
 deploy keys kept as the secrets `DISKS_READ_KEY` (read-only) and `RELEASE_WRITE_KEY`
-(write, used on tags only).
+(write, used on tags only). `scripts/ci-keys.sh` issues the keys and stores the
+secrets, and reissues them when run again.
 
 A tag `v*` publishes:
 
