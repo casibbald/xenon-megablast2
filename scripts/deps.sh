@@ -1,21 +1,17 @@
 #!/bin/sh
-# Clone (or update) the reference repositories and toolchain into third_party/.
-# third_party/ is git-ignored; nothing here is vendored into this repository.
+# Fetch the toolchain and reference repositories: git submodules under third_party/,
+# each pinned to the commit this repository was built and tested with (see .gitmodules).
+#
+#   scripts/deps.sh              what building and uploading need: oscar64, f256lib-oscar64, FoenixMgr
+#   scripts/deps.sh all          those and the reference repositories (documentation, emulator, ...)
+#   scripts/deps.sh oscar64 ...  only the ones named
+#
+# To move one to a newer commit: git -C third_party/<name> pull, then commit the change here.
 set -eu
 cd "$(dirname "$0")/.."
-mkdir -p third_party
-fetch() {  # fetch <dir> <url> [branch]
-	if [ -d "third_party/$1/.git" ]; then
-		git -C "third_party/$1" pull --ff-only --quiet || echo "warning: could not update $1" >&2
-	else
-		git clone --quiet --depth 1 ${3:+-b "$3"} "$2" "third_party/$1"
-	fi
-}
-fetch oscar64          https://github.com/sdwfrost/oscar64.git f256k-support
-fetch f256lib-oscar64  https://github.com/sdwfrost/f256lib-oscar64.git
-fetch OscarTutorials   https://github.com/drmortalwombat/OscarTutorials.git
-fetch F256_MicroKernel https://github.com/ghackwrench/F256_MicroKernel.git
-fetch FoenixMgr        https://github.com/FoenixRetro/FoenixMgr.git
-fetch junior-emulator  https://github.com/FoenixRetro/junior-emulator.git
-fetch Documentation    https://github.com/FoenixRetro/Documentation.git
-fetch K816             https://github.com/X65/K816.git
+case "${1:-}" in
+	"")  set -- oscar64 f256lib-oscar64 FoenixMgr ;;
+	all) set -- ;;
+esac
+for name in "$@"; do set -- "$@" "third_party/$name"; shift; done
+git submodule update --init --depth 1 "$@"

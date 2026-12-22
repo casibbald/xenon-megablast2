@@ -21,7 +21,7 @@ deps:
 	scripts/deps.sh
 
 toolchain: deps
-	$(MAKE) -C third_party/oscar64/make
+	$(MAKE) -C third_party/oscar64/make compiler
 
 # A Python environment of the repo's own with what the tools need (requirements.txt).
 venv:

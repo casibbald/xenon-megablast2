@@ -1,0 +1,34 @@
+[submodule "third_party/oscar64"]
+	path = third_party/oscar64
+	url = https://github.com/sdwfrost/oscar64.git
+	branch = f256k-support
+	shallow = true
+	ignore = dirty
+[submodule "third_party/f256lib-oscar64"]
+	path = third_party/f256lib-oscar64
+	url = https://github.com/sdwfrost/f256lib-oscar64.git
+	shallow = true
+[submodule "third_party/FoenixMgr"]
+	path = third_party/FoenixMgr
+	url = https://github.com/FoenixRetro/FoenixMgr.git
+	shallow = true
+[submodule "third_party/OscarTutorials"]
+	path = third_party/OscarTutorials
+	url = https://github.com/drmortalwombat/OscarTutorials.git
+	shallow = true
+[submodule "third_party/F256_MicroKernel"]
+	path = third_party/F256_MicroKernel
+	url = https://github.com/ghackwrench/F256_MicroKernel.git
+	shallow = true
+[submodule "third_party/junior-emulator"]
+	path = third_party/junior-emulator
+	url = https://github.com/FoenixRetro/junior-emulator.git
+	shallow = true
+[submodule "third_party/Documentation"]
+	path = third_party/Documentation
+	url = https://github.com/FoenixRetro/Documentation.git
+	shallow = true
+[submodule "third_party/K816"]
+	path = third_party/K816
+	url = https://github.com/X65/K816.git
+	shallow = true

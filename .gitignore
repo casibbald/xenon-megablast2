@@ -10,6 +10,9 @@ __pycache__/
 build/
 *.prg
 *.d64
-third_party/
 src/gen_*.h
 .idea/
+.DS_Store
+# CI: the private companion repo is checked out here (disk images, packages).
+.private/
+.release/

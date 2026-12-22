@@ -41,7 +41,8 @@ The F256K tile data has been checked by rebuilding the level 1 and level 4 maps 
 * **Fallback compiler**: Calypsi. `X65/K816` is a high-level assembler for the 65816
   that emits ca65 source - not needed for the C port.
 
-`make deps` clones all of these into `third_party/` (git-ignored); `make toolchain`
+`make deps` fetches these as git submodules under `third_party/`, pinned to the commits
+in use (`scripts/deps.sh all` for the reference ones too); `make toolchain`
 builds oscar64; `make f256k` builds everything that goes on the SD card into `build/sd/`.
 
 Current state: `src/f256k_main.c` + `src/main.c` + `src/game.c` + the front end compile
@@ -111,7 +112,7 @@ runs it.
 
 ### A copy for someone with the machine
 
-`make package` writes `build/xenon2-level1-test-<commit>.zip`: the files for the SD card
+`make package` writes `build/xenon2-level1-test-<version>.zip`: the files for the SD card
 (the program, intro, front end, common sprites, level 1, the shop, and the probe) and a
 `README.txt` for the tester - how to copy and start it, the keys, what should happen
 step by step, the known gaps, and what to report. The program in it is built with
