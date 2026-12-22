@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pack the game from its start to the end of level 1 for someone who has the machine.
 
-    build/xenon2-level1-test-<commit>.zip
+    build/xenon2-level1-test-<version>.zip      (<version>: git describe - a tag, or the commit)
         README.txt          how to put it on the card, start it, play it, and what to report
         sdcard/             what goes in the top folder of the SD card:
             xenon2.pgz      the program, built to stop after level 1
@@ -171,7 +171,7 @@ def main():
                    check=True, stdout=subprocess.DEVNULL)
     names = ["xenon2.pgz", layout.FILE_INTRO, layout.FILE_FRONT, layout.FILE_GAME, layout.FILE_LEVEL % LEVEL, layout.FILE_SHOP]
     paths = [os.path.join(sd, n) for n in names] + [os.path.join(a.build, "probe.pgz")]
-    commit = git("rev-parse", "--short", "HEAD") or "unknown"
+    commit = git("describe", "--tags", "--always") or "unknown"
     dirty = "+" if git("status", "--porcelain") else ""
     listing = "".join(f"      {os.path.basename(p):12} {os.path.getsize(p):7,} bytes\n" for p in paths)
     readme = README.format(commit=commit, dirty=dirty, date=datetime.date.today().isoformat(), count=len(paths), files=listing)

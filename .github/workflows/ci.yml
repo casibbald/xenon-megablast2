@@ -1,0 +1,135 @@
+# Builds the port from the original disk images and tests it on every push to main.
+# A tag v* also publishes.
+#
+# The disk images are not in this repository.  They come from the private companion
+# repository through a read-only deploy key (secret DISKS_READ_KEY).
+#
+# What is built contains the original game's graphics, music and text, and this
+# repository's artifacts and releases are public, so nothing built is uploaded here.
+# On a tag the package is committed and tagged in the private repository (deploy key
+# RELEASE_WRITE_KEY), whose own workflow makes a release of it there; the release
+# here carries the source and a note.
+#
+# Only pushes to this repository start it: a pull request from a fork has no secrets.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  PRIVATE_REPO: casibbald/xenon-megablast2-private
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write           # the tag's release
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0        # tags: the package is named by "git describe"
+
+      - name: Compiler and library sources
+        run: scripts/deps.sh oscar64 f256lib-oscar64
+
+      - name: Compiler's commit
+        id: oscar64
+        run: echo "sha=$(git -C third_party/oscar64 rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v6
+        id: compiler
+        with:
+          path: third_party/oscar64/bin
+          key: oscar64-${{ runner.os }}-${{ runner.arch }}-${{ steps.oscar64.outputs.sha }}
+
+      - name: Build oscar64
+        if: steps.compiler.outputs.cache-hit != 'true'
+        run: make -j"$(nproc)" -C third_party/oscar64/make compiler
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Python tools
+        run: make venv
+
+      - name: Disk images
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ env.PRIVATE_REPO }}
+          ssh-key: ${{ secrets.DISKS_READ_KEY }}
+          path: .private
+          persist-credentials: false
+
+      - name: Extract the game from the disks
+        run: make extract DISK1=.private/disks/disk1.zip DISK2=.private/disks/disk2.zip
+
+      - name: Assets for the F256
+        run: make assets
+
+      - name: Syntax check
+        run: make check
+
+      - name: Host tests
+        run: make test
+
+      - name: Program and SD card files
+        run: make f256k
+
+      - name: Test package
+        run: make package
+
+      - name: What was built
+        run: |
+          {
+            echo "### $(git describe --tags --always)"
+            echo
+            echo '```'
+            (cd build/package/sd && sha256sum xenon2.pgz x2*.bin)
+            (cd build && sha256sum probe.pgz)
+            ls -l build/*.zip | awk '{print $5, $NF}'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Private repository, to write to
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ env.PRIVATE_REPO }}
+          ssh-key: ${{ secrets.RELEASE_WRITE_KEY }}
+          path: .release
+
+      - name: Hand the package to the private repository
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          zip="build/xenon2-level1-test-$GITHUB_REF_NAME.zip"
+          test -f "$zip"        # absent if the tree was not clean: no release from that
+          mkdir -p .release/packages
+          cp "$zip" .release/packages/
+          cd .release
+          git add packages
+          git -c user.name=casibbald -c user.email=casibbald@gmail.com commit -q \
+              -m "Package $GITHUB_REF_NAME" \
+              -m "Built from $GITHUB_REPOSITORY at $GITHUB_SHA."
+          git tag "$GITHUB_REF_NAME"
+          git push origin HEAD:main "$GITHUB_REF_NAME"
+
+      - name: Release here (source and a note)
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME"
+          --notes-file .github/release-notes.md --generate-notes
