@@ -71,6 +71,7 @@ void    plat_front_colours(const uint8_t *rgb, uint8_t lift);   /* 16 colours, r
                                                   * every one `lift` steps nearer white */
 void    plat_pic_copy(uint32_t from, uint32_t to, uint16_t width, uint16_t height, uint16_t from_stride, uint16_t to_stride);
 void    plat_pic_fill(uint32_t to, uint16_t width, uint16_t height, uint16_t stride);   /* with 0 */
+void     plat_pic_pick(uint32_t from, uint16_t w, uint8_t h, uint8_t period, uint32_t to);   /* pic_draw.c, where X2_PIC_PICK is defined */
 uint8_t plat_pic_peek(uint32_t at);
 void    plat_pic_poke(uint32_t at, uint8_t value);
 

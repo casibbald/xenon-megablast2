@@ -58,7 +58,7 @@ static uint8_t sh_text_col, sh_text_y;       /* $4F6 in 4 pixels, $4F8 */
 static uint8_t sh_pad, sh_fire, sh_repeat;   /* $A00, $A01, $11644 */
 static int16_t sh_offer;                     /* $114A8: the price named, -1 = none */
 static uint8_t sh_asked, sh_chosen, sh_last; /* the monitor fire was pressed on; $114AA: the one the price is for; $10C84 */
-static char sh_words[X2_SHOP_LONGEST + 1] = {0};   /* what he is saying */
+static char sh_words[X2_SHOP_LONGEST + 1];   /* what he is saying */
 
 static uint8_t sh_random(void)
 {

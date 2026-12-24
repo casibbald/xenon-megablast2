@@ -221,13 +221,14 @@ REVERSE_ENGINEERING.md). The title's credits end with two pairs of the port's ow
   logo are read from `x2front.bin`, one byte a pixel, to `$72C00` (35 KB together); work
   space is at `$7B700` (a line of text at full size) and `$7D300` (the rows of a picture
   on their way to the screen).
-* **Drawing** is all rectangle copies and fills by Vicky's DMA (`plat_pic_copy`,
-  `plat_pic_fill`), which works anywhere in RAM without mapping anything. The original
+* **Drawing** is all rectangle copies and fills (`plat_pic_copy`, `plat_pic_fill`), done by
+  the CPU a line at a time, through MMU slots 5 (read) and 7 (write). Vicky's DMA did it
+  until 24 December 2026: on a real F256K2 it stopped the machine for good, see below. The original
   clears the screen and draws everything again each frame; here nothing is cleared, and
   when a line or the logo changes size the strips it no longer covers are emptied, so
-  nothing flickers. Scaling uses the original's masks: the kept rows go to the work
-  space, then the kept columns go from there to the picture, neighbours in one copy -
-  at most 195 copies and fills in a frame. Stars are single bytes peeked and poked
+  nothing flickers; what already stands at full size is not drawn again. Scaling uses the
+  original's masks: `plat_pic_pick()` takes the kept columns of the kept rows straight to
+  the picture. (The host build still goes by the work space.) Stars are single bytes peeked and poked
   through f256lib.
 * **Checked on the host** (`tests/front_test.c`, part of `make test`): the test is told
   of every drawing call, draws each frame the original's way - clear, then pixel by
@@ -240,9 +241,13 @@ REVERSE_ENGINEERING.md). The title's credits end with two pairs of the port's ow
   draws it once.
 * **Not there yet**: two-player play (the menu line can be chosen; the game is for
   one) and music (the choice is kept).
-* **Not tried on hardware**: DMA while the display is on (f256lib waits for the
-  vertical blank before each DMA; this code does not, and the emulator would not show
-  the difference), and DMA to addresses above 256 KB.
+* **Vicky's DMA is not used, and should not be.** Skipping the intro on a real F256K2 (kernel
+  of 19/02/25) stopped it with a black screen: the CPU stood still in the menu's first frame,
+  just after a run of small copies. `tests/f256k_dma.c` does it within seconds (rounds are 24
+  rectangles): DMA as the game had it stopped at round 537, DMA with interrupts held off and
+  six NOPs after the start, as f256lib has it, at round 1; the CPU's copying went on without a
+  mistake. The chip copies only in the display's vertical blank, and is meant for one large
+  transfer a frame (github.com/jfed6000/f256_porting, section 6a). Emulators copy at once.
 
 Frame pacing changed with this: `plat_wait_frames()` now counts its frames from the end
 of the previous wait, as `$28D4` does, instead of from the moment it is called. The
@@ -477,7 +482,7 @@ picture the front end uses.
 * **Drone, laser, super Nashwan power** (`src/arms.c`, `nashwan_on()` in game.c):
   the drone's shots and the lasers' bolts are not sprites but "marks" - blocks of one
   colour filled into the bitmap behind the scenery, where the stars are (`plat_bar()`,
-  a DMA fill; main.c wipes last tick's and has the stars drawn again where they were).
+  a fill; main.c wipes last tick's and has the stars drawn again where they were).
   So they pass behind rock. Departures from the original, on purpose: at most 15
   shots of the drone at a time, not 80 (asked for; a 6502 could not test 80 against
   every creature each tick anyway); a shot is a 3 x 3 block of colour 7; a bolt is a
@@ -530,8 +535,7 @@ picture the front end uses.
 * The player runs fifty times a second and nothing in the program runs on an
   interrupt, so `plat_sound_poll()` is called wherever time is spent: in
   `plat_wait_frames()`'s loop (which no longer uses a kernel timer event - it watches
-  the kernel's frame count), between the parts of a game tick, every eighth DMA
-  operation and every eighth star of the front end. It calls the player in five of
+  the kernel's frame count), between the parts of a game tick, every eighth line drawn and every eighth star of the front end. It calls the player in five of
   every six display frames. Measured in Foenijs (K2 and Jr): the bytes sent to the
   chip equal the host player's (first 20,000 at the title, 5,000 in play); a poll
   finds one frame gone by about three times in four and two otherwise, at the title
@@ -573,7 +577,7 @@ picture the front end uses.
 `src/intro.c` is the intro program's sequence (reverse-engineering notes, section 4) on
 the same picture and the same scaling code as the front end (`src/pic.c`, taken out of
 the front end for this: kept rows to the work space, kept columns from there, each run
-of neighbours one DMA copy).
+of neighbours one copy; on the F256 now in one step, `plat_pic_pick()`).
 
 * The original clears and redraws everything for every frame. Here the zooming logo or
   character, each line of text, the logo that stays and the two signs are elements

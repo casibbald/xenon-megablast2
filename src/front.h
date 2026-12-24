@@ -34,6 +34,7 @@ void fd_clear_below(int16_t y);                      /* everything from that lin
 void fd_logo(uint8_t scale);                         /* $8152; at its place when full size ($7F44) */
 void fd_text(uint8_t row, const char *text, int16_t line, uint8_t scale);   /* $803A, $7FF2: X2_FRONT_LINE characters */
 void fd_small(const char *text, uint8_t count, int16_t x, int16_t y);       /* $1B1E, $8B8A */
+extern uint8_t fd_still;                     /* 1: small text is there already, from the last frame */
 void fd_star(int16_t x, int16_t y, uint8_t colour);  /* only where nothing is ($8628) */
 void fd_stars_off(void);
 

@@ -45,6 +45,21 @@ void pic_settle(struct pic_rect *r, int16_t x, int16_t y, int16_t w, int16_t h)
  * corner at (x, y). */
 void pic_zoom(uint32_t from, uint16_t w, uint8_t h, uint8_t period, struct pic_rect *r, int16_t x, int16_t y)
 {
+#ifdef X2_PIC_PICK
+	/* the machine has a way of its own to pick the rows and columns, straight from the one place to the other */
+	uint16_t a, cols = 0;
+	uint8_t rows = 0, m = period - 1;
+
+	for (a = 0; a < h; a++)
+		rows += pic_keep[a & m];
+	for (a = 0; a < w; a++)
+		cols += pic_keep[a & m];
+	if (!rows)
+		cols = 0;
+	pic_settle(r, x, y, (int16_t)cols, rows);
+	if (cols)
+		plat_pic_pick(from, w, h, period, pic_at(x, y));
+#else
 	uint32_t to = X2_FRONT_TEMP_ADDR;
 	uint16_t a, e, cols = 0;
 	uint8_t rows = 0, m = period - 1;
@@ -82,4 +97,5 @@ void pic_zoom(uint32_t from, uint16_t w, uint8_t h, uint8_t period, struct pic_r
 			to += e - a;
 		}
 	}
+#endif
 }

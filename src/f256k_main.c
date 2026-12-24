@@ -20,10 +20,11 @@
  * its far-memory pokes through slot 7).  Nothing uses the heap. */
 #pragma region(main, 0x0280, 0xa000, , , {code, data, bss, heap, stack})
 #pragma heapsize(0)
-#pragma stacksize(512)           /* oscar64's default is 4096.  It keeps locals and arguments off this stack
+#pragma stacksize(256)           /* oscar64's default is 4096.  It keeps locals and arguments off this stack
                                   * (nothing here recurses or calls through pointers): 68 bytes were in use
                                   * after a whole level in the emulator. */
 
+#define X2_PIC_PICK              /* pic_draw.c: scaling is plat_pic_pick(), below */
 #pragma section(x2front, 0)
 #pragma region(x2front, 0xa000, 0xc000, , , {x2front})
 
@@ -44,6 +45,7 @@
 #define X2_ARMS_APART
 #define X2_LOADED_TABLES         /* gen_common.h: the main program's frames come with a level, they are not linked in */
 #include "front.h"
+#include "pic.h"
 #include "sound.h"
 #include "intro.h"
 
@@ -216,15 +218,6 @@ void plat_tables(uint8_t set)
 static char home[HOME_MAX + 32];          /* "" or "Applications/Something/", and room for a name after it */
 static byte home_len;
 
-static void home_set(const char *folder)
-{
-	for (home_len = 0; folder[home_len] && home_len < HOME_MAX - 1; home_len++)
-		home[home_len] = folder[home_len];
-	if (home_len)
-		home[home_len++] = '/';
-	home[home_len] = 0;
-}
-
 static const char *home_path(const char *name)
 {
 	byte i = 0;
@@ -235,40 +228,6 @@ static const char *home_path(const char *name)
 	home[home_len + 31] = 0;
 	return home;
 }
-
-static byte home_told(int argc, char *argv[])
-{
-	static const char ending[] = ".pgz";
-	const char *path;
-	byte n = 0, folder = 0, i;
-	char c;
-
-	if (argc < 1 || argc > 15)
-		return 0;
-	path = argv[0];
-	for (; path[n]; n++)
-	{
-		if (n == HOME_MAX - 2 || path[n] < 32 || path[n] > 126)
-			return 0;
-		home[n] = path[n];
-		if (path[n] == '/')
-			folder = n + 1;
-	}
-	if (n < 5)
-		return 0;
-	for (i = 0, n -= 4; i < 4; i++, n++)      /* (as one long condition, oscar64 looked at the wrong last letter) */
-	{
-		c = home[n];
-		if (c >= 'A' && c <= 'Z')
-			c = (char)(c + 32);
-		if (c != ending[i])
-			return 0;
-	}
-	home_len = folder;
-	home[folder] = 0;
-	return 1;
-}
-
 
 static void fatal(const char *name)
 {
@@ -331,6 +290,51 @@ static byte file_done(byte good)
 	}
 }
 
+#pragma code(x2front)                     /* (with the front end, where there is room: main.c switches it in for plat_home()) */
+#pragma data(x2front)
+
+static void home_set(const char *folder)
+{
+	for (home_len = 0; folder[home_len] && home_len < HOME_MAX - 1; home_len++)
+		home[home_len] = folder[home_len];
+	if (home_len)
+		home[home_len++] = '/';
+	home[home_len] = 0;
+}
+
+static byte home_told(int argc, char *argv[])
+{
+	static const char ending[] = ".pgz";
+	const char *path;
+	byte n = 0, folder = 0, i;
+	char c;
+
+	if (argc < 1 || argc > 15)
+		return 0;
+	path = argv[0];
+	for (; path[n]; n++)
+	{
+		if (n == HOME_MAX - 2 || path[n] < 32 || path[n] > 126)
+			return 0;
+		home[n] = path[n];
+		if (path[n] == '/')
+			folder = n + 1;
+	}
+	if (n < 5)
+		return 0;
+	for (i = 0, n -= 4; i < 4; i++, n++)      /* (as one long condition, oscar64 looked at the wrong last letter) */
+	{
+		c = home[n];
+		if (c >= 'A' && c <= 'Z')
+			c = (char)(c + 32);
+		if (c != ending[i])
+			return 0;
+	}
+	home_len = folder;
+	home[folder] = 0;
+	return 1;
+}
+
 static byte file_there(const char *name)
 {
 	home_path(name);
@@ -356,6 +360,9 @@ void plat_home(int argc, char *argv[])
 	if (!file_there(X2_FILE_INTRO))
 		home_set("");                         /* the card's top folder */
 }
+
+#pragma code(code)
+#pragma data(data)
 
 static byte load_one;            /* 1: only the first piece of the file is wanted */
 
@@ -785,38 +792,265 @@ void plat_hide_sprite(uint8_t slot)
 
 /* ---- the picture the intro and the front end draw into (pic.h): bitmap 0 on the third
  * layer, with a palette of its own, shown instead of the tile maps, sprites and text.
- * It is drawn with Vicky's DMA, which copies and fills rectangles anywhere in RAM while
- * the CPU waits. ---- */
+ *
+ * The CPU draws it.  Vicky's DMA did at first, and on a real K2 that stopped the machine for good within
+ * seconds (tests/f256k_dma.c): the chip only copies in the display's vertical blank, and it does not bear
+ * the many small copies asked for here, at any time in the frame.  Emulators copy at once and show nothing.
+ *
+ * What is read is seen through slot 5, whose code or tables are put back afterwards; what is written through
+ * slot 7, where the kernel is, so interrupts wait for the length of a line. ---- */
 #define X2_FRONT_CLUT   2
 #define X2_FRONT_MODE   0x0c     /* VKY_MSTR_CTRL_0: GRAPH and BITMAP */
+#define PIC_BLOCK       0x2000u
+#define PIC_PIECE       240      /* the most a line routine takes at once */
+#define PIC_CHUNK       128      /* columns of a line that is scaled: a whole number of the mask's periods */
 
-static void dma_run(byte mode)
-{
-	static byte runs;
-
-	POKE(DMA_CTRL, mode | DMA_CTRL_START);
-	while (PEEK(DMA_STATUS) & DMA_STAT_BUSY)
-		;
-	POKE(DMA_CTRL, 0);
-	if (!(++runs & 7))                        /* a frame of the front end is hundreds of these: the tune must not wait for them */
-		plat_sound_poll();
-}
-
-void plat_pic_copy(uint32_t from, uint32_t to, uint16_t width, uint16_t height, uint16_t from_stride, uint16_t to_stride)
-{
-	if (!width || !height)
-		return;
-	POKE(DMA_CTRL, DMA_CTRL_2D | DMA_CTRL_ENABLE);
-	POKEA(DMA_SRC_ADDR, from);
-	POKEA(DMA_DST_ADDR, to);
-	POKEW(DMA_WIDTH, width);
-	POKEW(DMA_HEIGHT, height);
-	POKEW(DMA_STRIDE_SRC, from_stride);
-	POKEW(DMA_STRIDE_DST, to_stride);
-	dma_run(DMA_CTRL_2D | DMA_CTRL_ENABLE);
-}
-
+__zeropage byte *pic_s, *pic_d;
+static byte pic_n, pic_block;    /* bytes to write, and the block they go to */
 static byte fill_with;           /* what plat_pic_fill() fills with */
+#define PIC_PICK        128      /* in load_buf, from here: the columns of a chunk that are kept (at full size nothing is picked) */
+
+/* From pic_s to pic_d (in slot 7), pic_n bytes, not none. */
+static void line_copy(void)
+{
+	byte kernel = PEEK(MMU_MEM_BANK_7);
+
+	__asm volatile { sei }
+	POKE(MMU_MEM_BANK_7, pic_block);
+	__asm volatile
+	{
+		ldy #0
+		lda pic_n
+		and #7
+		beq cm
+		tax
+	cs:	lda (pic_s), y
+		sta (pic_d), y
+		iny
+		dex
+		bne cs
+	cm:	lda pic_n
+		lsr
+		lsr
+		lsr
+		beq ce
+		tax
+	cl:	lda (pic_s), y
+		sta (pic_d), y
+		iny
+		lda (pic_s), y
+		sta (pic_d), y
+		iny
+		lda (pic_s), y
+		sta (pic_d), y
+		iny
+		lda (pic_s), y
+		sta (pic_d), y
+		iny
+		lda (pic_s), y
+		sta (pic_d), y
+		iny
+		lda (pic_s), y
+		sta (pic_d), y
+		iny
+		lda (pic_s), y
+		sta (pic_d), y
+		iny
+		lda (pic_s), y
+		sta (pic_d), y
+		iny
+		dex
+		bne cl
+	ce:
+	}
+	POKE(MMU_MEM_BANK_7, kernel);
+	__asm volatile { cli }
+}
+
+static void line_fill(void)
+{
+	byte kernel = PEEK(MMU_MEM_BANK_7);
+
+	__asm volatile { sei }
+	POKE(MMU_MEM_BANK_7, pic_block);
+	__asm volatile
+	{
+		ldy pic_n
+		lda fill_with
+		jmp fb
+	fl:	sta (pic_d), y
+	fb:	dey
+		bne fl
+		sta (pic_d), y
+	}
+	POKE(MMU_MEM_BANK_7, kernel);
+	__asm volatile { cli }
+}
+
+/* The columns in pic_pick, pic_n of them, from the line at pic_s: packed together at pic_d. */
+static void line_pick(void)
+{
+	byte kernel = PEEK(MMU_MEM_BANK_7);
+
+	__asm volatile { sei }
+	POKE(MMU_MEM_BANK_7, pic_block);
+	__asm volatile
+	{
+		lda pic_d
+		sta pd + 1
+		lda pic_d + 1
+		sta pd + 2
+		ldx pic_n
+		dex
+	pl:	ldy load_buf + PIC_PICK, x
+		lda (pic_s), y
+	pd:	sta $e000, x
+		dex
+		bpl pl
+	}
+	POKE(MMU_MEM_BANK_7, kernel);
+	__asm volatile { cli }
+}
+
+/* `copy`: rectangles from one place to another; otherwise one is filled. */
+static void pic_rows(byte copy, uint32_t from, uint32_t to, uint16_t width, uint16_t height, uint16_t from_stride, uint16_t to_stride)
+{
+	byte sb = (byte)(from >> 13), db = (byte)(to >> 13), slot = PEEK(MMU_MEM_BANK_0 + X2_TABLES_SLOT), b;
+	uint16_t so = (uint16_t)from & (PIC_BLOCK - 1), d = (uint16_t)to & (PIC_BLOCK - 1), left, s, t, n;
+
+	if (!width)
+		return;
+	for (; height; height--)
+	{
+		s = so;
+		t = d;
+		b = sb;
+		pic_block = db;
+		for (left = width; left; left -= n)
+		{
+			if (s >= PIC_BLOCK)
+			{
+				s -= PIC_BLOCK;
+				b++;
+			}
+			if (t >= PIC_BLOCK)
+			{
+				t -= PIC_BLOCK;
+				pic_block++;
+			}
+			n = left < PIC_PIECE ? left : PIC_PIECE;
+			if (n > PIC_BLOCK - t)
+				n = PIC_BLOCK - t;
+			if (copy && n > PIC_BLOCK - s)
+				n = PIC_BLOCK - s;
+			pic_n = (byte)n;
+			pic_d = (byte *)(0xe000u + t);
+			if (copy)
+			{
+				POKE(MMU_MEM_BANK_0 + X2_TABLES_SLOT, b);
+				pic_s = X2_SLOT + s;
+				line_copy();
+				s += n;
+			}
+			else
+				line_fill();
+			t += n;
+		}
+		so += from_stride;
+		if (so >= PIC_BLOCK)
+		{
+			so -= PIC_BLOCK;
+			sb++;
+		}
+		d += to_stride;
+		if (d >= PIC_BLOCK)
+		{
+			d -= PIC_BLOCK;
+			db++;
+		}
+		if (!(height & 7))
+			plat_sound_poll();                /* (it leaves slot 5 as it finds it) */
+	}
+	POKE(MMU_MEM_BANK_0 + X2_TABLES_SLOT, slot);
+}
+
+__noinline void plat_pic_copy(uint32_t from, uint32_t to, uint16_t width, uint16_t height, uint16_t from_stride, uint16_t to_stride)
+{
+	pic_rows(1, from, to, width, height, from_stride, to_stride);
+}
+
+__noinline void plat_pic_fill(uint32_t to, uint16_t width, uint16_t height, uint16_t stride)
+{
+	pic_rows(0, 0, to, width, height, 0, stride);
+}
+
+/* pic_draw.c: of w x h pixels the rows and columns that pic_keep has marked, packed together. */
+void plat_pic_pick(uint32_t from, uint16_t w, uint8_t h, uint8_t period, uint32_t to)
+{
+	byte slot = PEEK(MMU_MEM_BANK_0 + X2_TABLES_SLOT), m = period - 1, a, i, all = 0, last = 0, k, c;
+	byte rest = (byte)w & (PIC_CHUNK - 1);
+	uint16_t left, at;
+	uint32_t s, d;
+
+	for (i = 0; i < PIC_CHUNK; i++)
+	{
+		if (i == rest)
+			last = all;
+		if (pic_keep[i & m])
+			load_buf[PIC_PICK + all++] = i;
+	}
+	for (a = 0; a < h; a++, from += w)
+	{
+		if (!pic_keep[a & m])
+			continue;
+		s = from;
+		d = to;
+		for (left = w; left; left -= c)
+		{
+			c = left < PIC_CHUNK ? (byte)left : PIC_CHUNK;
+			k = c == PIC_CHUNK ? all : last;
+			if (k)
+			{
+				at = (uint16_t)s & (PIC_BLOCK - 1);
+				if (at > PIC_BLOCK - PIC_CHUNK)       /* the line goes on in the next block: by way of the buffer */
+				{
+					pic_block = 0;
+					POKE(MMU_MEM_BANK_0 + X2_TABLES_SLOT, (byte)(s >> 13));
+					pic_n = (byte)(PIC_BLOCK - at);
+					pic_s = X2_SLOT + at;
+					for (i = 0; i < pic_n; i++)
+						load_buf[i] = pic_s[i];
+					POKE(MMU_MEM_BANK_0 + X2_TABLES_SLOT, (byte)(s >> 13) + 1);
+					for (; i < c; i++)
+						load_buf[i] = X2_SLOT[(byte)(i - pic_n)];
+					pic_s = load_buf;
+				}
+				else
+				{
+					POKE(MMU_MEM_BANK_0 + X2_TABLES_SLOT, (byte)(s >> 13));
+					pic_s = X2_SLOT + at;
+				}
+				at = (uint16_t)d & (PIC_BLOCK - 1);
+				pic_block = (byte)(d >> 13);
+				if (at > PIC_BLOCK - PIC_CHUNK)
+					for (i = 0; i < k; i++)
+						FAR_POKE(d + i, pic_s[load_buf[PIC_PICK + i]]);
+				else
+				{
+					pic_n = k;
+					pic_d = (byte *)(0xe000u + at);
+					line_pick();
+				}
+				d += k;
+			}
+			s += c;
+		}
+		to += X2_FRONT_PITCH;
+		if (!(a & 3))
+			plat_sound_poll();
+	}
+	POKE(MMU_MEM_BANK_0 + X2_TABLES_SLOT, slot);
+}
 
 void plat_bar(int16_t x, int16_t y, uint8_t width, uint8_t height, uint8_t colour)
 {
@@ -835,19 +1069,6 @@ void plat_bar(int16_t x, int16_t y, uint8_t width, uint8_t height, uint8_t colou
 	fill_with = colour ? colour + 1 : 0;      /* CLUT entry 0 is see-through */
 	plat_pic_fill(X2_FRONT_BITMAP_ADDR + (uint32_t)(uint16_t)y * 320 + (uint16_t)x, (uint16_t)(right - x), (uint16_t)(bottom - y), 320);
 	fill_with = 0;
-}
-
-void plat_pic_fill(uint32_t to, uint16_t width, uint16_t height, uint16_t stride)
-{
-	if (!width || !height)
-		return;
-	POKE(DMA_CTRL, DMA_CTRL_2D | DMA_CTRL_FILL | DMA_CTRL_ENABLE);
-	POKE(DMA_FILL_VAL, fill_with);
-	POKEA(DMA_DST_ADDR, to);
-	POKEW(DMA_WIDTH, width);
-	POKEW(DMA_HEIGHT, height);
-	POKEW(DMA_STRIDE_DST, stride);
-	dma_run(DMA_CTRL_2D | DMA_CTRL_FILL | DMA_CTRL_ENABLE);
 }
 
 uint8_t plat_pic_peek(uint32_t at)
@@ -933,6 +1154,8 @@ void plat_front_show(uint8_t on)
 	POKE(VKY_MSTR_CTRL_0, X2_FRONT_MODE);
 }
 
+#include "pic.c"
+
 /* Colour 0 is what shows where the picture is empty: the background colour. */
 void plat_front_colours(const uint8_t *rgb, uint8_t lift)
 {
@@ -950,7 +1173,6 @@ void plat_front_colours(const uint8_t *rgb, uint8_t lift)
 	}
 }
 
-#include "pic.c"
 #include "sound.c"
 
 #include "game.c"

@@ -212,9 +212,13 @@ static void front_high_scores(void)
 	for (n = 85; n; n--)
 	{
 		front_show_scores();
+		fd_still = 1;                            /* (they stay as they are) */
 		if (front_fire)
-			return;
+			break;
 	}
+	fd_still = 0;
+	if (n)
+		return;
 	fd_clear_below(30);
 	front_present(FRONT_LINE(X2_TEXT_HIGH_SCORE), FRONT_TOP_LINE, x2_front_seq_out, 0);
 }
