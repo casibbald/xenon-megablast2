@@ -16,6 +16,7 @@
 #define X2_FRAMES_PER_TICK  4     /* original: 3 VBLs at 50 Hz ($410); 4 at 60 Hz gives 15 ticks a second */
 
 void    plat_init(void);
+void    plat_home(int argc, char *argv[]);      /* finds the folder the files are in; argv[0] may say it */
 #define X2_LOAD_INTRO  0
 #define X2_LOAD_FRONT  1
 void    plat_load(uint8_t what);                 /* what the intro (intro.h) or the front end (front.h) draws from,

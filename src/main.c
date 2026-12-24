@@ -208,9 +208,8 @@ int main(int argc, char *argv[])
 {
 	uint8_t on;
 
-	(void)argc;
-	(void)argv;
 	plat_init();
+	plat_home(argc, argv);
 	plat_load(X2_LOAD_INTRO);
 	plat_tables(X2_TABLES_INTRO);
 	intro_run();

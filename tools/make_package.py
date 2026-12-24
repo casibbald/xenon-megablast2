@@ -63,6 +63,7 @@ KEYS
 
   Move    cursor keys, or W A S D
   Fire    space
+  Leave   hold RUN STOP for a second
   A joystick in either port should also work (stick to move, button to fire),
   but that has never been tried - please say whether it does.
 

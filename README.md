@@ -45,6 +45,9 @@ Disk 1 has to be a dump of the original that still carries the Copylock key sect
 `build/xenon2-level1-test-<version>.zip` (the tag, or the commit), with a note for the tester inside. It contains
 the original's graphics and texts, so it is for a tester you trust, not for publishing.
 
+The game finds its files in the folder it was started from, so it can live in `Applications/Xenon 2` on a card
+used with [Forge](https://github.com/casibbald/f256k-forge). Hold RUN STOP for a second to leave it.
+
 ## Continuous integration and releases
 
 Every push to `main` runs [.github/workflows/ci.yml](.github/workflows/ci.yml) on GitHub

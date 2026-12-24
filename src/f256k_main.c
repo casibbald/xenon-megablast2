@@ -208,6 +208,68 @@ void plat_tables(uint8_t set)
  * there to its place through the window of slot 5. ---- */
 #undef EOF                                    /* the kernel has an event of that name */
 
+/* ---- where the files are: in the folder the program was started from ----
+ * The loader hands over the path it was given.  It is only believed when it looks like one: what comes from a
+ * start over the USB cable, or from a loader that kept it where this program now is, does not.  Then the
+ * folders it is usually in are tried. */
+#define HOME_MAX        80
+static char home[HOME_MAX + 32];          /* "" or "Applications/Something/", and room for a name after it */
+static byte home_len;
+
+static void home_set(const char *folder)
+{
+	for (home_len = 0; folder[home_len] && home_len < HOME_MAX - 1; home_len++)
+		home[home_len] = folder[home_len];
+	if (home_len)
+		home[home_len++] = '/';
+	home[home_len] = 0;
+}
+
+static const char *home_path(const char *name)
+{
+	byte i = 0;
+
+	do
+		home[home_len + i] = name[i];
+	while (name[i++] && i < 31);
+	home[home_len + 31] = 0;
+	return home;
+}
+
+static byte home_told(int argc, char *argv[])
+{
+	static const char ending[] = ".pgz";
+	const char *path;
+	byte n = 0, folder = 0, i;
+	char c;
+
+	if (argc < 1 || argc > 15)
+		return 0;
+	path = argv[0];
+	for (; path[n]; n++)
+	{
+		if (n == HOME_MAX - 2 || path[n] < 32 || path[n] > 126)
+			return 0;
+		home[n] = path[n];
+		if (path[n] == '/')
+			folder = n + 1;
+	}
+	if (n < 5)
+		return 0;
+	for (i = 0, n -= 4; i < 4; i++, n++)      /* (as one long condition, oscar64 looked at the wrong last letter) */
+	{
+		c = home[n];
+		if (c >= 'A' && c <= 'Z')
+			c = (char)(c + 32);
+		if (c != ending[i])
+			return 0;
+	}
+	home_len = folder;
+	home[folder] = 0;
+	return 1;
+}
+
+
 static void fatal(const char *name)
 {
 	POKE(VKY_MSTR_CTRL_0, 0x01);              /* text alone */
@@ -251,6 +313,50 @@ static byte load_byte(const char *name)
 	return load_buf[load_at++];
 }
 
+/* Waits for a file to be opened, or closed: 0 if it is not.  Other answers are not ours: the loader leaves
+ * the one about closing this program unread. */
+static byte file_done(byte good)
+{
+	byte type;
+
+	for (;;)
+	{
+		kernelNextEvent();
+		type = kernelEventData.type;
+		if (type == good)
+			return 1;
+		if (type == kernelEvent(file.NOT_FOUND) || type == kernelEvent(file.ERROR))
+			return 0;
+		handle_input_event();
+	}
+}
+
+static byte file_there(const char *name)
+{
+	home_path(name);
+	kernelArgs->u.common.buf = (const uint8_t *)home;
+	kernelArgs->u.common.buflen = strlen(home);
+	kernelArgs->u.file.open.drive = 0;
+	kernelArgs->u.file.open.mode = 0;
+	load_stream = kernelCall(File.Open);
+	if (kernelError || !file_done((byte)kernelEvent(file.OPENED)))
+		return 0;
+	kernelArgs->u.file.close.stream = load_stream;
+	kernelCall(File.Close);
+	if (!kernelError)
+		file_done((byte)kernelEvent(file.CLOSED));
+	return 1;
+}
+
+void plat_home(int argc, char *argv[])
+{
+	if (home_told(argc, argv) && file_there(X2_FILE_INTRO))
+		return;
+	home_set("Applications/Xenon 2");
+	if (!file_there(X2_FILE_INTRO))
+		home_set("");                         /* the card's top folder */
+}
+
 static byte load_one;            /* 1: only the first piece of the file is wanted */
 
 static void load_pack(const char *name)
@@ -260,8 +366,9 @@ static void load_pack(const char *name)
 	uint16_t room, at;
 	byte i, n;
 
-	kernelArgs->u.common.buf = (const uint8_t *)name;
-	kernelArgs->u.common.buflen = strlen(name);
+	home_path(name);
+	kernelArgs->u.common.buf = (const uint8_t *)home;
+	kernelArgs->u.common.buflen = strlen(home);
 	kernelArgs->u.file.open.drive = 0;
 	kernelArgs->u.file.open.mode = 0;
 	load_stream = kernelCall(File.Open);
@@ -361,7 +468,7 @@ void plat_load(uint8_t what)
 void plat_init(void)
 {
 	plat_tables(X2_TABLES_MAIN);
-	textPrint("\nXenon 2\n");
+	textPrint("\nXenon 2\n\nTo leave it: hold RUN STOP for a second.\n");
 	game_display();
 	graphicsSetBackgroundRGB(0, 0, 0);
 	graphicsSetLayerTile(0, 1);              /* in front: the end creature's block */
@@ -447,6 +554,42 @@ void plat_place_block(uint8_t shown, int16_t x, int16_t y)
 	}
 }
 
+/* ---- the way out: RUN STOP (or Esc), held for a second.  Not at a touch: it is the key beside A. ---- */
+#define X2_STOP_FRAMES  60
+static byte stop_down, stop_from;
+
+/* Start the K2 afresh, by the kernel's own way in: a cartridge first, then SuperBASIC.  Not f256Reset(): on
+ * a K2 its reset does nothing, and it then puts memory where the kernel is and jumps to what lies there. */
+static void restart(void)
+{
+	byte from = kernelGetTimerAbsolute(TIMER_FRAMES);
+
+	do                                        /* the key must be up, or what starts next gets it too */
+		kernelNextEvent();
+	while (kernelEventData.type != kernelEvent(key.RELEASED) && (byte)(kernelGetTimerAbsolute(TIMER_FRAMES) - from) < 240);
+	__asm volatile { sei }
+	POKE_MEMMAP(MMU_IO_CTRL, MMU_IO_PAGE_0);
+	POKE(VKY_MSTR_CTRL_1, 0);
+	POKE(VKY_MSTR_CTRL_0, 1);                 /* letters only */
+	POKE_MEMMAP(MMU_MEM_CTRL, 0xb3);
+	POKE_MEMMAP(MMU_MEM_BANK_7, 0x7f);        /* the kernel's start, in flash */
+	__asm volatile { jmp ($fffc) }
+}
+
+static void leave(void)
+{
+	byte i;
+
+	for (i = 0x9f; i; i += 0x20)              /* every voice of both PSGs off: $9F, $BF, $DF, $FF */
+	{
+		POKE(VKY_PSG0, i);
+		POKE(VKY_PSG1, i);
+		if (i == 0xff)
+			break;
+	}
+	restart();
+}
+
 static byte key_bit(char c)
 {
 	switch (c)
@@ -476,11 +619,20 @@ static void handle_input_event(void)
 	}
 	else if (kernelEventData.type == kernelEvent(key.PRESSED))
 	{
+		if ((kernelEventData.u.key.ascii == 3 || kernelEventData.u.key.ascii == 27) && !stop_down)
+		{
+			stop_down = 1;
+			stop_from = frame_now;
+		}
 		key_pad |= key_bit(kernelEventData.u.key.ascii);
 		key_hit |= key_pad;
 	}
 	else if (kernelEventData.type == kernelEvent(key.RELEASED))
+	{
+		if (kernelEventData.u.key.ascii == 3 || kernelEventData.u.key.ascii == 27)
+			stop_down = 0;
 		key_pad &= ~key_bit(kernelEventData.u.key.ascii);
+	}
 }
 
 /* Frame pacing uses a MicroKernel frame timer; input events are consumed while waiting.
@@ -534,6 +686,8 @@ void plat_sound_poll(void)
 	if (!gone)
 		return;
 	frame_now = now;
+	if (stop_down && (byte)(now - stop_from) >= X2_STOP_FRAMES)
+		leave();
 #ifdef X2_SOUND_STATS
 	if (sound_gaps[gone > 8 ? 7 : gone - 1] != 255)
 		sound_gaps[gone > 8 ? 7 : gone - 1]++;
